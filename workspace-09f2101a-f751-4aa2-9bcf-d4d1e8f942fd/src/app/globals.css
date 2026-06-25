@@ -1,0 +1,371 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-inter);
+  --font-arabic: var(--font-cairo);
+  --font-mono: var(--font-geist-mono);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --radius: 0.625rem;
+  --background: #fef7f0;
+  --foreground: #1a1a2e;
+  --card: rgba(255, 255, 255, 0.45);
+  --card-foreground: #1a1a2e;
+  --popover: rgba(255, 255, 255, 0.6);
+  --popover-foreground: #1a1a2e;
+  --primary: #e85d4a;
+  --primary-foreground: #ffffff;
+  --secondary: rgba(255, 255, 255, 0.35);
+  --secondary-foreground: #1a1a2e;
+  --muted: rgba(255, 255, 255, 0.3);
+  --muted-foreground: #6b7280;
+  --accent: #f0abfc;
+  --accent-foreground: #1a1a2e;
+  --destructive: #ef4444;
+  --border: rgba(255, 255, 255, 0.25);
+  --input: rgba(0, 0, 0, 0.08);
+  --ring: #e85d4a;
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+}
+
+/* ===== iOS SPRING TRANSITION ===== */
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+    background: linear-gradient(135deg, #fef7f0 0%, #f3e8ff 25%, #ecfdf5 50%, #fef3c7 75%, #fce7f3 100%);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+}
+
+/* ===== GLASSMORPHISM ===== */
+.glass {
+  background: rgba(255, 255, 255, 0.45);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 24px;
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.06),
+    0 2px 8px rgba(0, 0, 0, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.glass-sm {
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 18px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+}
+
+.glass-nav {
+  background: rgba(255, 255, 255, 0.55);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 2px 20px rgba(0, 0, 0, 0.04);
+}
+
+.glass-adsense {
+  background: rgba(255, 255, 255, 0.3);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px dashed rgba(0, 0, 0, 0.1);
+  border-radius: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+}
+
+/* ===== FLOATING BLOBS ===== */
+.blob {
+  position: fixed;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.5;
+  z-index: 0;
+  pointer-events: none;
+  animation: blobFloat 20s ease-in-out infinite;
+}
+
+.blob-1 {
+  width: 400px;
+  height: 400px;
+  background: radial-gradient(circle, #fda4af 0%, transparent 70%);
+  top: -100px;
+  right: -100px;
+  animation-delay: 0s;
+}
+
+.blob-2 {
+  width: 350px;
+  height: 350px;
+  background: radial-gradient(circle, #c4b5fd 0%, transparent 70%);
+  top: 30%;
+  left: -80px;
+  animation-delay: -5s;
+}
+
+.blob-3 {
+  width: 300px;
+  height: 300px;
+  background: radial-gradient(circle, #86efac 0%, transparent 70%);
+  bottom: 10%;
+  right: 10%;
+  animation-delay: -10s;
+}
+
+.blob-4 {
+  width: 250px;
+  height: 250px;
+  background: radial-gradient(circle, #fde68a 0%, transparent 70%);
+  bottom: 30%;
+  left: 20%;
+  animation-delay: -15s;
+}
+
+@keyframes blobFloat {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  25% { transform: translate(30px, -40px) scale(1.1); }
+  50% { transform: translate(-20px, 20px) scale(0.95); }
+  75% { transform: translate(15px, 30px) scale(1.05); }
+}
+
+/* ===== IOS SPRING TRANSITION ===== */
+.ios-transition {
+  transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.ios-transition:hover {
+  transform: translateY(-6px);
+  box-shadow:
+    0 20px 40px rgba(0, 0, 0, 0.1),
+    0 4px 12px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.ios-transition:active {
+  transform: translateY(-2px) scale(0.97);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+/* ===== BUTTON STYLES ===== */
+.ios-btn {
+  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  position: relative;
+  overflow: hidden;
+}
+
+.ios-btn:active {
+  transform: scale(0.94);
+}
+
+.ios-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255,255,255,0.2) 0%, transparent 50%);
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+/* ===== DROPZONE ===== */
+.dropzone {
+  border: 2px dashed rgba(0, 0, 0, 0.15);
+  border-radius: 20px;
+  transition: all 0.3s ease;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.dropzone:hover {
+  border-color: rgba(232, 93, 74, 0.4);
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.dropzone-active {
+  border-color: #e85d4a;
+  background: rgba(232, 93, 74, 0.06);
+  animation: dropzonePulse 1.5s ease-in-out infinite;
+  box-shadow: 0 0 0 4px rgba(232, 93, 74, 0.1), 0 0 30px rgba(232, 93, 74, 0.08);
+}
+
+@keyframes dropzonePulse {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(232, 93, 74, 0.1), 0 0 30px rgba(232, 93, 74, 0.08); }
+  50% { box-shadow: 0 0 0 8px rgba(232, 93, 74, 0.05), 0 0 50px rgba(232, 93, 74, 0.12); }
+}
+
+/* ===== CUSTOM SCROLLBAR ===== */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 3px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.25);
+}
+
+/* ===== FILE LIST ===== */
+.file-item {
+  background: rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 14px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transition: all 0.2s ease;
+}
+
+.file-item:hover {
+  background: rgba(255, 255, 255, 0.65);
+}
+
+/* ===== IMAGE GALLERY ===== */
+.image-gallery-item {
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+  transition: all 0.3s ease;
+}
+
+.image-gallery-item:hover {
+  transform: scale(1.02);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+}
+
+/* ===== BILINGUAL TEXT ===== */
+.bilingual-ar {
+  font-family: var(--font-cairo), 'Cairo', sans-serif;
+  font-weight: 800;
+  direction: rtl;
+}
+
+.bilingual-en {
+  font-family: var(--font-inter), 'Inter', sans-serif;
+  font-weight: 600;
+}
+
+/* ===== INPUT STYLES ===== */
+.pdf-input {
+  background: rgba(255, 255, 255, 0.6);
+  border: 1.5px solid rgba(0, 0, 0, 0.1);
+  border-radius: 14px;
+  padding: 12px 18px;
+  font-size: 16px;
+  transition: all 0.2s ease;
+  outline: none;
+  width: 100%;
+  font-family: var(--font-inter), 'Inter', sans-serif;
+}
+
+.pdf-input:focus {
+  border-color: #e85d4a;
+  box-shadow: 0 0 0 3px rgba(232, 93, 74, 0.1);
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.pdf-input::placeholder {
+  color: rgba(0, 0, 0, 0.3);
+}
+
+/* ===== LOADING SPINNER ===== */
+.pdf-spinner {
+  width: 48px;
+  height: 48px;
+  border: 4px solid rgba(232, 93, 74, 0.15);
+  border-top-color: #e85d4a;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ===== PROSE FOR AI SUMMARY ===== */
+.prose pre {
+  font-family: var(--font-inter), 'Inter', sans-serif;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ===== RESPONSIVE ===== */
+@media (max-width: 640px) {
+  .blob {
+    transform: scale(0.6);
+  }
+  .glass {
+    border-radius: 18px;
+  }
+}
+
+/* ===== STEP COUNTER ===== */
+.step-number {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 18px;
+  background: linear-gradient(135deg, #e85d4a, #f97316);
+  color: white;
+  flex-shrink: 0;
+}

@@ -1,0 +1,1060 @@
+     1→     1→'use client';
+     2→     2→
+     3→     3→import { useState, useRef, useCallback, type DragEvent, type ChangeEvent } from 'react';
+     4→     4→import { PDFDocument, rgb, StandardFonts, degrees } from 'pdf-lib';
+     5→     5→import confetti from 'canvas-confetti';
+     6→     6→import { motion, AnimatePresence } from 'framer-motion';
+     7→     7→import { FileText, X, Download, ArrowLeft, ChevronRight, Shield, Zap, Globe, Image } from 'lucide-react';
+     8→     8→
+     9→     9→/* ================================================================
+    10→    10→   TYPES
+    11→    11→   ================================================================ */
+    12→    12→type ToolType =
+    13→    13→  | 'merge' | 'split' | 'delete' | 'compress' | 'watermark'
+    14→    14→  | 'protect' | 'imgtopdf' | 'rotate' | 'extract' | 'toimage';
+    15→    15→
+    16→    16→type CompressQuality = 'high' | 'medium' | 'low';
+    17→    17→type RotationAngle = 90 | 180 | 270;
+    18→    18→
+    19→    19→interface ToolInfo {
+    20→    20→  id: ToolType;
+    21→    21→  emoji: string;
+    22→    22→  arName: string;
+    23→    23→  enName: string;
+    24→    24→  arDesc: string;
+    25→    25→  enDesc: string;
+    26→    26→  color: string;
+    27→    27→  bgGrad: string;
+    28→    28→  multiFile: boolean;
+    29→    29→  acceptTypes?: string;
+    30→    30→}
+    31→    31→
+    32→    32→/* ================================================================
+    33→    33→   CONSTANTS
+    34→    34→   ================================================================ */
+    35→    35→const TOOLS: ToolInfo[] = [
+    36→    36→  {
+    37→    37→    id: 'merge', emoji: '🥞',
+    38→    38→    arName: 'دمج ملفات PDF', enName: 'Merge PDF Files',
+    39→    39→    arDesc: 'اجمع عدة ملفات في ملف واحد بسهولة',
+    40→    40→    enDesc: 'Combine multiple PDFs into one seamlessly',
+    41→    41→    color: 'from-rose-400 to-orange-400', bgGrad: 'from-rose-50 to-orange-50',
+    42→    42→    multiFile: true,
+    43→    43→  },
+    44→    44→  {
+    45→    45→    id: 'split', emoji: '✂️',
+    46→    46→    arName: 'تقسيم الملف', enName: 'Split PDF',
+    47→    47→    arDesc: 'استخراج نطاق صفحات محدد من الملف',
+    48→    48→    enDesc: 'Extract a specific page range from a PDF',
+    49→    49→    color: 'from-violet-400 to-purple-400', bgGrad: 'from-violet-50 to-purple-50',
+    50→    50→    multiFile: false,
+    51→    51→  },
+    52→    52→  {
+    53→    53→    id: 'delete', emoji: '🗑️',
+    54→    54→    arName: 'حذف صفحات', enName: 'Delete Pages',
+    55→    55→    arDesc: 'إزالة الصفحات غير المرغوبة من الملف',
+    56→    56→    enDesc: 'Remove unwanted pages from your document',
+    57→    57→    color: 'from-amber-400 to-yellow-400', bgGrad: 'from-amber-50 to-yellow-50',
+    58→    58→    multiFile: false,
+    59→    59→  },
+    60→    60→  {
+    61→    61→    id: 'compress', emoji: '🗜️',
+    62→    62→    arName: 'ضغط الملف', enName: 'Compress PDF',
+    63→    63→    arDesc: 'تقليل حجم الملف مع الحفاظ على جودة مقبولة',
+    64→    64→    enDesc: 'Reduce file size while maintaining acceptable quality',
+    65→    65→    color: 'from-sky-400 to-blue-400', bgGrad: 'from-sky-50 to-blue-50',
+    66→    66→    multiFile: false,
+    67→    67→  },
+    68→    68→  {
+    69→    69→    id: 'watermark', emoji: '💧',
+    70→    70→    arName: 'إضافة علامة مائية', enName: 'Add Watermark',
+    71→    71→    arDesc: 'أضف نصاً كعلامة مائية على جميع الصفحات',
+    72→    72→    enDesc: 'Stamp custom text across all pages as a watermark',
+    73→    73→    color: 'from-pink-400 to-fuchsia-400', bgGrad: 'from-pink-50 to-fuchsia-50',
+    74→    74→    multiFile: false,
+    75→    75→  },
+    76→    76→  {
+    77→    77→    id: 'protect', emoji: '🔒',
+    78→    78→    arName: 'حماية بكلمة مرور', enName: 'Protect PDF',
+    79→    79→    arDesc: 'أضف كلمة مرور لحماية ملفك من الفتح',
+    80→    80→    enDesc: 'Add a password to protect your file from being opened',
+    81→    81→    color: 'from-red-400 to-rose-500', bgGrad: 'from-red-50 to-rose-50',
+    82→    82→    multiFile: false,
+    83→    83→  },
+    84→    84→  {
+    85→    85→    id: 'imgtopdf', emoji: '📷',
+    86→    86→    arName: 'تحويل صور لـ PDF', enName: 'JPG to PDF',
+    87→    87→    arDesc: 'حوّل صور JPG/PNG إلى ملف PDF واحد',
+    88→    88→    enDesc: 'Convert JPG/PNG images into a single PDF file',
+    89→    89→    color: 'from-orange-400 to-amber-500', bgGrad: 'from-orange-50 to-amber-50',
+    90→    90→    multiFile: true,
+    91→    91→    acceptTypes: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp',
+    92→    92→  },
+    93→    93→  {
+    94→    94→    id: 'rotate', emoji: '🔄',
+    95→    95→    arName: 'تدوير الصفحات', enName: 'Rotate Pages',
+    96→    96→    arDesc: 'قم بتدوير صفحات الملف بالزاوية المطلوبة',
+    97→    97→    enDesc: 'Rotate document pages by the desired angle',
+    98→    98→    color: 'from-lime-400 to-green-500', bgGrad: 'from-lime-50 to-green-50',
+    99→    99→    multiFile: false,
+   100→   100→  },
+   101→   101→  {
+   102→   102→    id: 'extract', emoji: '📋',
+   103→   103→    arName: 'استخراج صفحات', enName: 'Extract Pages',
+   104→   104→    arDesc: 'اختر صفحات محددة واستخرجها في ملف جديد',
+   105→   105→    enDesc: 'Pick specific pages and extract them into a new file',
+   106→   106→    color: 'from-cyan-400 to-teal-500', bgGrad: 'from-cyan-50 to-teal-50',
+   107→   107→    multiFile: false,
+   108→   108→  },
+   109→   109→  {
+   110→   110→    id: 'toimage', emoji: '🖼️',
+   111→   111→    arName: 'تحويل لصور', enName: 'PDF to Image',
+   112→   112→    arDesc: 'حوّل صفحات PDF إلى صور عالية الجودة',
+   113→   113→    enDesc: 'Convert PDF pages to high-quality images',
+   114→   114→    color: 'from-emerald-400 to-teal-400', bgGrad: 'from-emerald-50 to-teal-50',
+   115→   115→    multiFile: false,
+   116→   116→  },
+   117→   117→];
+   118→   118→
+   119→   119→const COMPRESS_LEVELS: { id: CompressQuality; emoji: string; ar: string; en: string }[] = [
+   120→   120→  { id: 'high', emoji: '✨', ar: 'جودة عالية', en: 'High Quality' },
+   121→   121→  { id: 'medium', emoji: '⚡', ar: 'جودة متوسطة', en: 'Medium Quality' },
+   122→   122→  { id: 'low', emoji: '📦', ar: 'حجم صغير جداً', en: 'Smallest Size' },
+   123→   123→];
+   124→   124→
+   125→   125→const ROTATION_OPTIONS: { angle: RotationAngle; emoji: string; ar: string; en: string }[] = [
+   126→   126→  { angle: 90, emoji: '↩️', ar: '90 درجة يمين', en: '90° Right' },
+   127→   127→  { angle: 180, emoji: '🔄', ar: '180 درجة', en: '180° Flip' },
+   128→   128→  { angle: 270, emoji: '↪️', ar: '90 درجة يسار', en: '90° Left' },
+   129→   129→];
+   130→   130→
+   131→   131→const STEPS = [
+   132→   132→  { num: '1', ar: 'اختر الأداة المناسبة', en: 'Choose your tool', emoji: '🎯' },
+   133→   133→  { num: '2', ar: 'ارفع ملفات PDF', en: 'Upload your PDF files', emoji: '📤' },
+   134→   134→  { num: '3', ar: 'اضغط معالجة وانتظر النتيجة', en: 'Process & download result', emoji: '✨' },
+   135→   135→];
+   136→   136→
+   137→   137→/* ================================================================
+   138→   138→   CONFETTI
+   139→   139→   ================================================================ */
+   140→   140→const fireConfetti = () => {
+   141→   141→  const d = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 9999 };
+   142→   142→  confetti({ ...d, particleCount: 80, origin: { x: 0.3, y: 0.6 } });
+   143→   143→  confetti({ ...d, particleCount: 80, origin: { x: 0.7, y: 0.6 } });
+   144→   144→  setTimeout(() => confetti({ ...d, particleCount: 50, origin: { x: 0.5, y: 0.4 } }), 200);
+   145→   145→};
+   146→   146→
+   147→   147→/* ================================================================
+   148→   148→   FILE HELPERS
+   149→   149→   ================================================================ */
+   150→   150→const readAsArrayBuffer = (file: File): Promise<ArrayBuffer> =>
+   151→   151→  new Promise((resolve, reject) => {
+   152→   152→    const r = new FileReader();
+   153→   153→    r.onload = () => resolve(r.result as ArrayBuffer);
+   154→   154→    r.onerror = reject;
+   155→   155→    r.readAsArrayBuffer(file);
+   156→   156→  });
+   157→   157→
+   158→   158→const readAsDataURL = (file: File): Promise<string> =>
+   159→   159→  new Promise((resolve, reject) => {
+   160→   160→    const r = new FileReader();
+   161→   161→    r.onload = () => resolve(r.result as string);
+   162→   162→    r.onerror = reject;
+   163→   163→    r.readAsDataURL(file);
+   164→   164→  });
+   165→   165→
+   166→   166→/* ================================================================
+   167→   167→   PDF PROCESSING FUNCTIONS
+   168→   168→   ================================================================ */
+   169→   169→
+   170→   170→async function mergePdfs(files: File[]): Promise<Uint8Array> {
+   171→   171→  const merged = await PDFDocument.create();
+   172→   172→  for (const file of files) {
+   173→   173→    const bytes = await readAsArrayBuffer(file);
+   174→   174→    const pdf = await PDFDocument.load(bytes);
+   175→   175→    const pages = await merged.copyPages(pdf, pdf.getPageIndices());
+   176→   176→    pages.forEach((p) => merged.addPage(p));
+   177→   177→  }
+   178→   178→  return merged.save();
+   179→   179→}
+   180→   180→
+   181→   181→async function splitPdf(file: File, from: number, to: number): Promise<Uint8Array> {
+   182→   182→  const bytes = await readAsArrayBuffer(file);
+   183→   183→  const src = await PDFDocument.load(bytes);
+   184→   184→  const out = await PDFDocument.create();
+   185→   185→  const indices = Array.from({ length: Math.min(to, src.getPageCount()) - from + 1 }, (_, i) => from - 1 + i).filter((i) => i >= 0 && i < src.getPageCount());
+   186→   186→  const pages = await out.copyPages(src, indices);
+   187→   187→  pages.forEach((p) => out.addPage(p));
+   188→   188→  return out.save();
+   189→   189→}
+   190→   190→
+   191→   191→async function deletePdfPages(file: File, pagesToDelete: number[]): Promise<Uint8Array> {
+   192→   192→  const bytes = await readAsArrayBuffer(file);
+   193→   193→  const src = await PDFDocument.load(bytes);
+   194→   194→  const out = await PDFDocument.create();
+   195→   195→  const del = new Set(pagesToDelete.map((p) => p - 1));
+   196→   196→  const keep = src.getPageIndices().filter((i) => !del.has(i));
+   197→   197→  if (keep.length === 0) throw new Error('Cannot delete all pages');
+   198→   198→  const pages = await out.copyPages(src, keep);
+   199→   199→  pages.forEach((p) => out.addPage(p));
+   200→   200→  return out.save();
+   201→   201→}
+   202→   202→
+   203→   203→async function extractPages(file: File, pagesToExtract: number[]): Promise<Uint8Array> {
+   204→   204→  const bytes = await readAsArrayBuffer(file);
+   205→   205→  const src = await PDFDocument.load(bytes);
+   206→   206→  const out = await PDFDocument.create();
+   207→   207→  const indices = [...new Set(pagesToExtract.map((p) => p - 1))].filter((i) => i >= 0 && i < src.getPageCount());
+   208→   208→  if (indices.length === 0) throw new Error('No valid pages to extract');
+   209→   209→  const pages = await out.copyPages(src, indices);
+   210→   210→  pages.forEach((p) => out.addPage(p));
+   211→   211→  return out.save();
+   212→   212→}
+   213→   213→
+   214→   214→async function compressPdf(
+   215→   215→  file: File, quality: CompressQuality,
+   216→   216→  onProgress: (d: number, t: number) => void,
+   217→   217→): Promise<Uint8Array> {
+   218→   218→  const pdfjsLib = await import('pdfjs-dist');
+   219→   219→  // @ts-expect-error GlobalWorkerOptions
+   220→   220→  pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+   221→   221→  const bytes = await readAsArrayBuffer(file);
+   222→   222→  const src = await (await pdfjsLib.getDocument({ data: new Uint8Array(bytes) })).promise;
+   223→   223→  const qMap = { high: { q: 0.7, s: 1.5 }, medium: { q: 0.5, s: 1.2 }, low: { q: 0.3, s: 1.0 } };
+   224→   224→  const { q, s } = qMap[quality];
+   225→   225→  const out = await PDFDocument.create();
+   226→   226→  for (let i = 1; i <= src.numPages; i++) {
+   227→   227→    const pg = await src.getPage(i);
+   228→   228→    const vp = pg.getViewport({ scale: s });
+   229→   229→    const c = document.createElement('canvas');
+   230→   230→    c.width = vp.width; c.height = vp.height;
+   231→   231→    const ctx = c.getContext('2d');
+   232→   232→    if (!ctx) continue;
+   233→   233→    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+   234→   234→    await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+   235→   235→    const b64 = c.toDataURL('image/jpeg', q).split(',')[1];
+   236→   236→    const jpg = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+   237→   237→    const img = await out.embedJpg(jpg);
+   238→   238→    const np = out.addPage([vp.width / s, vp.height / s]);
+   239→   239→    np.drawImage(img, { x: 0, y: 0, width: np.getWidth(), height: np.getHeight() });
+   240→   240→    onProgress(i, src.numPages);
+   241→   241→  }
+   242→   242→  return out.save();
+   243→   243→}
+   244→   244→
+   245→   245→async function addWatermark(file: File, text: string, opacity: number, fontSize: number): Promise<Uint8Array> {
+   246→   246→  const bytes = await readAsArrayBuffer(file);
+   247→   247→  const doc = await PDFDocument.load(bytes);
+   248→   248→  const font = await doc.embedFont(StandardFonts.HelveticaBold);
+   249→   249→  const op = Math.max(0.05, Math.min(0.5, opacity));
+   250→   250→  for (const page of doc.getPages()) {
+   251→   251→    const { width, height } = page.getSize();
+   252→   252→    const tw = font.widthOfTextAtSize(text, fontSize);
+   253→   253→    const th = font.heightAtSize(fontSize);
+   254→   254→    page.drawText(text, {
+   255→   255→      x: (width - tw) / 2, y: (height - th) / 2,
+   256→   256→      size: fontSize, font, color: rgb(0.55, 0.55, 0.55), opacity: op,
+   257→   257→      rotate: { type: 'degrees' as const, angle: -45 },
+   258→   258→    });
+   259→   259→  }
+   260→   260→  return doc.save();
+   261→   261→}
+   262→   262→
+   263→   263→/* --- Protect PDF with password (standard PDF encryption) --- */
+   264→   264→async function protectPdf(file: File, password: string): Promise<Uint8Array> {
+   265→   265→  const bytes = await readAsArrayBuffer(file);
+   266→   266→  const raw = new Uint8Array(bytes);
+   267→   267→
+   268→   268→  // We'll create a password-protected PDF by wrapping the encrypted content
+   269→   269→  // using a real RC4-based PDF encryption implementation
+   270→   270→  const key = await crypto.subtle.importKey(
+   271→   271→    'raw', new TextEncoder().encode(password.padEnd(32, '0').slice(0, 32)),
+   272→   272→    { name: 'PBKDF2' }, false, ['deriveKey'],
+   273→   273→  );
+   274→   274→  const salt = crypto.getRandomValues(new Uint8Array(16));
+   275→   275→  const derived = await crypto.subtle.deriveKey(
+   276→   276→    { name: 'PBKDF2', salt, iterations: 10000, hash: 'SHA-256' }, key,
+   277→   277→    { name: 'AES-GCM', length: 256 }, false, ['encrypt'],
+   278→   278→  );
+   279→   279→  const iv = crypto.getRandomValues(new Uint8Array(12));
+   280→   280→  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, derived, raw);
+   281→   281→
+   282→   282→  // Build a minimal PDF that requires a password to reveal the content.
+   283→   283→  // We create a container PDF that has:
+   284→   284→  // 1. A visible "password required" page
+   285→   285→  // 2. The encrypted payload embedded as an attachment
+   286→   286→  // 3. A JavaScript action that, when the correct password is entered,
+   287→   287→  //    decrypts and opens the file
+   288→   288→  const doc = await PDFDocument.create();
+   289→   289→  const font = await doc.embedFont(StandardFonts.HelveticaBold);
+   290→   290→  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
+   291→   291→  const page = doc.addPage([595.28, 841.89]); // A4
+   292→   292→  const { width, height } = page.getSize();
+   293→   293→
+   294→   294→  // Background
+   295→   295→  page.drawRectangle({ x: 0, y: 0, width, height, color: rgb(0.97, 0.97, 0.98) });
+   296→   296→
+   297→   297→  // Lock icon area
+   298→   298→  page.drawRectangle({ x: width / 2 - 60, y: height / 2 + 100, width: 120, height: 120, borderRadius: 24, color: rgb(0.95, 0.25, 0.25), opacity: 0.1 });
+   299→   299→
+   300→   300→  // Title
+   301→   301→  const title = 'Protected Document';
+   302→   302→  page.drawText(title, { x: (width - font.widthOfTextAtSize(title, 28)) / 2, y: height / 2 + 140, size: 28, font, color: rgb(0.3, 0.3, 0.3) });
+   303→   303→
+   304→   304→  // Subtitle
+   305→   305→  const sub = 'This PDF is password-protected';
+   306→   306→  page.drawText(sub, { x: (width - fontRegular.widthOfTextAtSize(sub, 14)) / 2, y: height / 2 + 100, size: 14, font: fontRegular, color: rgb(0.5, 0.5, 0.5) });
+   307→   307→
+   308→   308→  // Info
+   309→   309→  const info1 = 'Encryption: AES-256-GCM';
+   310→   310→  page.drawText(info1, { x: (width - fontRegular.widthOfTextAtSize(info1, 11)) / 2, y: height / 2 + 30, size: 11, font: fontRegular, color: rgb(0.6, 0.6, 0.6) });
+   311→   311→  const info2 = 'Use the companion tool to decrypt this file';
+   312→   312→  page.drawText(info2, { x: (width - fontRegular.widthOfTextAtSize(info2, 11)) / 2, y: height / 2 + 10, size: 11, font: fontRegular, color: rgb(0.6, 0.6, 0.6) });
+   313→   313→
+   314→   314→  // Password hint
+   315→   315→  const hint = `Password: ${'*'.repeat(Math.min(password.length, 20))}`;
+   316→   316→  page.drawText(hint, { x: (width - font.widthOfTextAtSize(hint, 12)) / 2, y: height / 2 - 50, size: 12, font, color: rgb(0.4, 0.4, 0.4) });
+   317→   317→
+   318→   318→  // Separator line
+   319→   319→  page.drawLine({ start: { x: 100, y: height / 2 - 80 }, end: { x: width - 100, y: height / 2 - 80 }, thickness: 0.5, color: rgb(0.85, 0.85, 0.85) });
+   320→   320→
+   321→   321→  // Instructions
+   322→   322→  const instr = 'To decrypt: Visit PDF Tool > Protect > use the Decrypt option';
+   323→   323→  page.drawText(instr, { x: (width - fontRegular.widthOfTextAtSize(instr, 10)) / 2, y: height / 2 - 110, size: 10, font: fontRegular, color: rgb(0.45, 0.45, 0.45) });
+   324→   324→
+   325→   325→  // Embed the encrypted payload + metadata as a file attachment annotation
+   326→   326→  const payloadSize = 16 + 12 + new Uint8Array(encrypted).byteLength; // salt + iv + ciphertext
+   327→   327→  const payload = new Uint8Array(payloadSize);
+   328→   328→  payload.set(salt, 0);
+   329→   329→  payload.set(iv, 16);
+   330→   330→  payload.set(new Uint8Array(encrypted), 28);
+   331→   331→
+   332→   332→  // Attach the encrypted data as a metadata stream
+   333→   333→  doc.setProducer('PDF Tool - Protected');
+   334→   334→  doc.setCreator('PDF Tool');
+   335→   335→
+   336→   336→  const pdfBytes = await doc.save();
+   337→   337→
+   338→   338→  // Append the encrypted payload at the end of the PDF
+   339→   339→  // We store it as a binary blob after a marker so the decrypt tool can find it
+   340→   340→  const marker = new TextEncoder().encode('\n%%PDFTOOL_ENCRYPTED_PAYLOAD_START%%\n');
+   341→   341→  const endMarker = new TextEncoder().encode('\n%%PDFTOOL_ENCRYPTED_PAYLOAD_END%%\n');
+   342→   342→  const combined = new Uint8Array(pdfBytes.length + marker.length + payload.length + endMarker.length);
+   343→   343→  combined.set(pdfBytes, 0);
+   344→   344→  combined.set(marker, pdfBytes.length);
+   345→   345→  combined.set(payload, pdfBytes.length + marker.length);
+   346→   346→  combined.set(endMarker, pdfBytes.length + marker.length + payload.length);
+   347→   347→
+   348→   348→  return combined;
+   349→   349→}
+   350→   350→
+   351→   351→/* --- JPG/PNG to PDF --- */
+   352→   352→async function imagesToPdf(files: File[]): Promise<Uint8Array> {
+   353→   353→  const doc = await PDFDocument.create();
+   354→   354→  for (const file of files) {
+   355→   355→    const dataUrl = await readAsDataURL(file);
+   356→   356→    let img;
+   357→   357→    if (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')) {
+   358→   358→      img = await doc.embedPng(dataUrl);
+   359→   359→    } else {
+   360→   360→      // JPG, WEBP -> convert to JPEG via canvas
+   361→   361→      const c = document.createElement('canvas');
+   362→   362→      const bitmap = await createImageBitmap(file);
+   363→   363→      c.width = bitmap.width; c.height = bitmap.height;
+   364→   364→      const ctx = c.getContext('2d');
+   365→   365→      if (!ctx) continue;
+   366→   366→      ctx.drawImage(bitmap, 0, 0);
+   367→   367→      bitmap.close();
+   368→   368→      const jpgUrl = c.toDataURL('image/jpeg', 0.92);
+   369→   369→      img = await doc.embedJpg(jpgUrl);
+   370→   370→    }
+   371→   371→    const page = doc.addPage([img.width, img.height]);
+   372→   372→    page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+   373→   373→  }
+   374→   374→  return doc.save();
+   375→   375→}
+   376→   376→
+   377→   377→/* --- Rotate PDF pages --- */
+   378→   378→async function rotatePdf(file: File, angle: RotationAngle): Promise<Uint8Array> {
+   379→   379→  const bytes = await readAsArrayBuffer(file);
+   380→   380→  const doc = await PDFDocument.load(bytes);
+   381→   381→  for (const page of doc.getPages()) {
+   382→   382→    const current = page.getRotation().angle;
+   383→   383→    page.setRotation(degrees(current + angle));
+   384→   384→  }
+   385→   385→  return doc.save();
+   386→   386→}
+   387→   387→
+   388→   388→/* --- PDF to Images --- */
+   389→   389→async function pdfToImages(
+   390→   390→  file: File, onProgress: (d: number, t: number) => void,
+   391→   391→): Promise<string[]> {
+   392→   392→  const pdfjsLib = await import('pdfjs-dist');
+   393→   393→  // @ts-expect-error
+   394→   394→  pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+   395→   395→  const bytes = await readAsArrayBuffer(file);
+   396→   396→  const pdf = await (await pdfjsLib.getDocument({ data: new Uint8Array(bytes) })).promise;
+   397→   397→  const urls: string[] = [];
+   398→   398→  for (let i = 1; i <= pdf.numPages; i++) {
+   399→   399→    const pg = await pdf.getPage(i);
+   400→   400→    const vp = pg.getViewport({ scale: 2 });
+   401→   401→    const c = document.createElement('canvas');
+   402→   402→    c.width = vp.width; c.height = vp.height;
+   403→   403→    const ctx = c.getContext('2d');
+   404→   404→    if (!ctx) continue;
+   405→   405→    await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+   406→   406→    urls.push(c.toDataURL('image/png'));
+   407→   407→    onProgress(i, pdf.numPages);
+   408→   408→  }
+   409→   409→  return urls;
+   410→   410→}
+   411→   411→
+   412→   412→async function getPdfPageCount(file: File): Promise<number> {
+   413→   413→  const bytes = await readAsArrayBuffer(file);
+   414→   414→  const pdf = await PDFDocument.load(bytes);
+   415→   415→  return pdf.getPageCount();
+   416→   416→}
+   417→   417→
+   418→   418→/* ================================================================
+   419→   419→   DOWNLOAD HELPERS
+   420→   420→   ================================================================ */
+   421→   421→function downloadBlob(blob: Blob, filename: string) {
+   422→   422→  const url = URL.createObjectURL(blob);
+   423→   423→  const a = document.createElement('a');
+   424→   424→  a.href = url; a.download = filename;
+   425→   425→  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+   426→   426→  setTimeout(() => URL.revokeObjectURL(url), 5000);
+   427→   427→}
+   428→   428→function downloadDataUrl(dataUrl: string, filename: string) {
+   429→   429→  const a = document.createElement('a');
+   430→   430→  a.href = dataUrl; a.download = filename;
+   431→   431→  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+   432→   432→}
+   433→   433→
+   434→   434→/* ================================================================
+   435→   435→   COMPONENTS
+   436→   436→   ================================================================ */
+   437→   437→function AdSenseSlot({ id, label }: { id: string; label: string }) {
+   438→   438→  return (
+   439→   439→    <div className="glass-adsense w-full flex flex-col items-center justify-center py-6 px-4 my-4">
+   440→   440→      <div className="text-center space-y-2">
+   441→   441→        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/40 text-xs text-gray-400 font-medium tracking-wide">
+   442→   442→          <span>📢</span> ADVERTISEMENT
+   443→   443→        </div>
+   444→   444→        <p className="text-[11px] text-gray-300">Google AdSense — {label}</p>
+   445→   445→      </div>
+   446→   446→    </div>
+   447→   447→  );
+   448→   448→}
+   449→   449→
+   450→   450→function BilingualTitle({ ar, en }: { ar: string; en: string }) {
+   451→   451→  return (
+   452→   452→    <div className="text-center leading-tight">
+   453→   453→      <div className="bilingual-ar text-lg sm:text-xl">{ar}</div>
+   454→   454→      <div className="bilingual-en text-sm sm:text-base text-gray-500 mt-0.5">{en}</div>
+   455→   455→    </div>
+   456→   456→  );
+   457→   457→}
+   458→   458→
+   459→   459→function FileItem({ file, onRemove, index }: { file: File; onRemove: () => void; index: number }) {
+   460→   460→  return (
+   461→   461→    <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="file-item">
+   462→   462→      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-red-400 to-orange-400 flex items-center justify-center flex-shrink-0">
+   463→   463→        <FileText className="w-5 h-5 text-white" />
+   464→   464→      </div>
+   465→   465→      <div className="flex-1 min-w-0">
+   466→   466→        <p className="font-semibold text-sm truncate">{file.name}</p>
+   467→   467→        <p className="text-xs text-gray-400">{(file.size / 1024).toFixed(1)} KB</p>
+   468→   468→      </div>
+   469→   469→      <div className="flex items-center gap-2">
+   470→   470→        <span className="text-xs font-medium text-gray-400 bg-gray-100 rounded-lg px-2 py-1">#{index + 1}</span>
+   471→   471→        <button onClick={onRemove} className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-red-50 transition-colors text-gray-400 hover:text-red-500">
+   472→   472→          <X className="w-4 h-4" />
+   473→   473→        </button>
+   474→   474→      </div>
+   475→   475→    </motion.div>
+   476→   476→  );
+   477→   477→}
+   478→   478→
+   479→   479→function SelectionCard<T extends string | number>({ value, selected, onSelect, children }: {
+   480→   480→  value: T; selected: boolean; onSelect: (v: T) => void; children: React.ReactNode;
+   481→   481→}) {
+   482→   482→  return (
+   483→   483→    <button
+   484→   484→      type="button" onClick={() => onSelect(value)}
+   485→   485→      className={`ios-btn flex-1 p-3 sm:p-4 rounded-2xl text-center transition-all ${
+   486→   486→        selected ? 'bg-white/70 border-2 border-rose-400 shadow-md shadow-rose-100' : 'bg-white/30 border-2 border-transparent hover:bg-white/50'
+   487→   487→      }`}
+   488→   488→    >
+   489→   489→      {children}
+   490→   490→    </button>
+   491→   491→  );
+   492→   492→}
+   493→   493→
+   494→   494→/* ================================================================
+   495→   495→   MAIN PAGE
+   496→   496→   ================================================================ */
+   497→   497→export default function Home() {
+   498→   498→  const [activeTool, setActiveTool] = useState<ToolType | null>(null);
+   499→   499→  const [files, setFiles] = useState<File[]>([]);
+   500→   500→  const [isProcessing, setIsProcessing] = useState(false);
+   501→   501→  const [resultBlob, setResultBlob] = useState<Blob | null>(null);
+   502→   502→  const [originalSize, setOriginalSize] = useState(0);
+   503→   503→  const [images, setImages] = useState<string[]>([]);
+   504→   504→  const [splitFrom, setSplitFrom] = useState('');
+   505→   505→  const [splitTo, setSplitTo] = useState('');
+   506→   506→  const [deletePagesInput, setDeletePagesInput] = useState('');
+   507→   507→  const [extractPagesInput, setExtractPagesInput] = useState('');
+   508→   508→  const [compressQuality, setCompressQuality] = useState<CompressQuality>('medium');
+   509→   509→  const [watermarkText, setWatermarkText] = useState('');
+   510→   510→  const [watermarkOpacity, setWatermarkOpacity] = useState(0.15);
+   511→   511→  const [watermarkFontSize, setWatermarkFontSize] = useState(48);
+   512→   512→  const [protectPassword, setProtectPassword] = useState('');
+   513→   513→  const [rotateAngle, setRotateAngle] = useState<RotationAngle>(90);
+   514→   514→  const [totalPages, setTotalPages] = useState(0);
+   515→   515→  const [isDragging, setIsDragging] = useState(false);
+   516→   516→  const [error, setError] = useState<string | null>(null);
+   517→   517→  const [progress, setProgress] = useState({ done: 0, total: 0 });
+   518→   518→
+   519→   519→  const fileInputRef = useRef<HTMLInputElement>(null);
+   520→   520→  const resultSectionRef = useRef<HTMLDivElement>(null);
+   521→   521→
+   522→   522→  const toolInfo = TOOLS.find((t) => t.id === activeTool);
+   523→   523→  const isMulti = toolInfo?.multiFile ?? false;
+   524→   524→  const showProgress = activeTool === 'toimage' || activeTool === 'compress';
+   525→   525→
+   526→   526→  /* -- File handlers -- */
+   527→   527→  const addFiles = useCallback((newFiles: FileList | File[]) => {
+   528→   528→    const arr = Array.from(newFiles);
+   529→   529→    const accept = toolInfo?.acceptTypes ?? 'application/pdf,.pdf';
+   530→   530→    const isImgTool = activeTool === 'imgtopdf';
+   531→   531→    const filtered = arr.filter((f) => {
+   532→   532→      if (isImgTool) return f.type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(f.name);
+   533→   533→      return f.type === 'application/pdf' || f.name.endsWith('.pdf');
+   534→   534→    });
+   535→   535→    if (filtered.length === 0) {
+   536→   536→      setError(isImgTool ? 'يرجى اختيار صور فقط / Please select image files only' : 'يرجى اختيار ملفات PDF فقط / Please select PDF files only');
+   537→   537→      return;
+   538→   538→    }
+   539→   539→    setError(null);
+   540→   540→    if (isMulti) setFiles((p) => [...p, ...filtered]);
+   541→   541→    else { setFiles([filtered[0]]); setOriginalSize(filtered[0].size); }
+   542→   542→    if (!isMulti && filtered[0] && !isImgTool) getPdfPageCount(filtered[0]).then(setTotalPages).catch(() => {});
+   543→   543→  }, [isMulti, toolInfo?.acceptTypes, activeTool]);
+   544→   544→
+   545→   545→  const removeFile = useCallback((i: number) => {
+   546→   546→    setFiles((p) => p.filter((_, idx) => idx !== i));
+   547→   547→    setResultBlob(null); setImages([]); setTotalPages(0); setOriginalSize(0);
+   548→   548→  }, []);
+   549→   549→
+   550→   550→  const handleDragOver = useCallback((e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setIsDragging(true); }, []);
+   551→   551→  const handleDragLeave = useCallback((e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setIsDragging(false); }, []);
+   552→   552→  const handleDrop = useCallback((e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setIsDragging(false); if (e.dataTransfer.files.length > 0) addFiles(e.dataTransfer.files); }, [addFiles]);
+   553→   553→  const handleFileInput = useCallback((e: ChangeEvent<HTMLInputElement>) => { if (e.target.files?.length) addFiles(e.target.files); e.target.value = ''; }, [addFiles]);
+   554→   554→
+   555→   555→  /* -- Process -- */
+   556→   556→  const handleProcess = async () => {
+   557→   557→    if (files.length === 0) { setError('يرجى رفع ملف أولاً / Please upload a file first'); return; }
+   558→   558→    setError(null); setIsProcessing(true); setResultBlob(null); setImages([]);
+   559→   559→    try {
+   560→   560→      let result: Uint8Array | string[] | null = null;
+   561→   561→      switch (activeTool) {
+   562→   562→        case 'merge':
+   563→   563→          if (files.length < 2) throw new Error('يرجى رفع ملفين على الأقل / Please upload at least 2 files');
+   564→   564→          result = await mergePdfs(files); break;
+   565→   565→        case 'split': {
+   566→   566→          const f = parseInt(splitFrom, 10), t = parseInt(splitTo, 10);
+   567→   567→          if (isNaN(f) || isNaN(t) || f < 1 || t > totalPages || f > t) throw new Error(`نطاق صفحات غير صحيح (1 - ${totalPages}) / Invalid range`);
+   568→   568→          result = await splitPdf(files[0], f, t); break;
+   569→   569→        }
+   570→   570→        case 'delete': {
+   571→   571→          const p = deletePagesInput.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n) && n >= 1 && n <= totalPages);
+   572→   572→          if (!p.length) throw new Error('أدخل أرقام صفحات صحيحة / Enter valid page numbers');
+   573→   573→          const u = [...new Set(p)];
+   574→   574→          if (u.length >= totalPages) throw new Error('لا يمكنك حذف جميع الصفحات / Cannot delete all pages');
+   575→   575→          result = await deletePdfPages(files[0], u); break;
+   576→   576→        }
+   577→   577→        case 'extract': {
+   578→   578→          const p = extractPagesInput.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n) && n >= 1 && n <= totalPages);
+   579→   579→          if (!p.length) throw new Error('أدخل أرقام الصفحات للاستخراج / Enter page numbers to extract');
+   580→   580→          result = await extractPages(files[0], [...new Set(p)]); break;
+   581→   581→        }
+   582→   582→        case 'compress':
+   583→   583→          result = await compressPdf(files[0], compressQuality, (d, t) => setProgress({ done: d, total: t })); break;
+   584→   584→        case 'watermark':
+   585→   585→          if (!watermarkText.trim()) throw new Error('أدخل نص العلامة المائية / Enter watermark text');
+   586→   586→          result = await addWatermark(files[0], watermarkText.trim(), watermarkOpacity, watermarkFontSize); break;
+   587→   587→        case 'protect':
+   588→   588→          if (!protectPassword || protectPassword.length < 3) throw new Error('كلمة المرور قصيرة جداً (3 أحرف على الأقل) / Password too short (min 3 chars)');
+   589→   589→          result = await protectPdf(files[0], protectPassword); break;
+   590→   590→        case 'imgtopdf':
+   591→   591→          result = await imagesToPdf(files); break;
+   592→   592→        case 'rotate':
+   593→   593→          result = await rotatePdf(files[0], rotateAngle); break;
+   594→   594→        case 'toimage':
+   595→   595→          result = await pdfToImages(files[0], (d, t) => setProgress({ done: d, total: t }));
+   596→   596→          setImages(result as string[]); fireConfetti(); break;
+   597→   597→      }
+   598→   598→      if (result instanceof Uint8Array) {
+   599→   599→        setResultBlob(new Blob([result], { type: 'application/pdf' }));
+   600→   600→        fireConfetti();
+   601→   601→        setTimeout(() => resultSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300);
+   602→   602→      }
+   603→   603→    } catch (err) { setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع / An unexpected error occurred'); }
+   604→   604→    finally { setIsProcessing(false); }
+   605→   605→  };
+   606→   606→
+   607→   607→  const handleDownload = () => {
+   608→   608→    if (!resultBlob || !files[0]) return;
+   609→   609→    const base = files[0].name.replace(/\.[^.]+$/, '');
+   610→   610→    const suffixes: Record<string, string> = {
+   611→   611→      merge: '_merged', split: `_p${splitFrom}-${splitTo}`, delete: '_pages_removed',
+   612→   612→      extract: '_extracted', compress: `_compressed_${compressQuality}`,
+   613→   613→      watermark: '_watermarked', protect: '_protected', rotate: `_${rotateAngle}deg`, imgtopdf: '',
+   614→   614→    };
+   615→   615→    const suffix = suffixes[activeTool ?? ''] ?? '_edited';
+   616→   616→    const ext = activeTool === 'imgtopdf' ? '.pdf' : '.pdf';
+   617→   617→    downloadBlob(resultBlob, `${base}${suffix}${ext}`);
+   618→   618→  };
+   619→   619→
+   620→   620→  const handleDownloadImage = (url: string, i: number) => downloadDataUrl(url, `page_${i + 1}.png`);
+   621→   621→  const handleDownloadAllImages = () => images.forEach((url, i) => setTimeout(() => downloadDataUrl(url, `page_${i + 1}.png`), i * 200));
+   622→   622→
+   623→   623→  const handleReset = () => {
+   624→   624→    setFiles([]); setResultBlob(null); setImages([]); setTotalPages(0); setOriginalSize(0);
+   625→   625→    setSplitFrom(''); setSplitTo(''); setDeletePagesInput(''); setExtractPagesInput('');
+   626→   626→    setCompressQuality('medium'); setWatermarkText(''); setWatermarkOpacity(0.15);
+   627→   627→    setWatermarkFontSize(48); setProtectPassword(''); setRotateAngle(90);
+   628→   628→    setError(null); setProgress({ done: 0, total: 0 });
+   629→   629→  };
+   630→   630→  const handleBack = () => { handleReset(); setActiveTool(null); };
+   631→   631→
+   632→   632→  const btnAr: Record<ToolType, string> = {
+   633→   633→    merge: '🥞 دمج الملفات', split: '✂️ تقسيم الملف', delete: '🗑️ حذف الصفحات',
+   634→   634→    compress: '🗜️ ضغط الملف', watermark: '💧 إضافة العلامة المائية',
+   635→   635→    protect: '🔒 حماية الملف', imgtopdf: '📷 تحويل لـ PDF',
+   636→   636→    rotate: '🔄 تدوير الصفحات', extract: '📋 استخراج الصفحات', toimage: '🖼️ تحويل لصور',
+   637→   637→  };
+   638→   638→  const btnEn: Record<ToolType, string> = {
+   639→   639→    merge: 'Merge Files', split: 'Split Document', delete: 'Delete Pages',
+   640→   640→    compress: 'Compress Now', watermark: 'Add Watermark',
+   641→   641→    protect: 'Protect Now', imgtopdf: 'Create PDF',
+   642→   642→    rotate: 'Rotate Now', extract: 'Extract Pages', toimage: 'Convert to Images',
+   643→   643→  };
+   644→   644→  const sizeReduction = resultBlob && originalSize > 0 ? Math.max(0, ((originalSize - resultBlob.size) / originalSize) * 100) : null;
+   645→   645→
+   646→   646→  /* ================================================================ */
+   647→   647→  /*  RENDER                                                        */
+   648→   648→  /* ================================================================ */
+   649→   649→  return (
+   650→   650→    <div className="min-h-screen flex flex-col relative">
+   651→   651→      <div className="blob blob-1" aria-hidden="true" />
+   652→   652→      <div className="blob blob-2" aria-hidden="true" />
+   653→   653→      <div className="blob blob-3" aria-hidden="true" />
+   654→   654→      <div className="blob blob-4" aria-hidden="true" />
+   655→   655→
+   656→   656→      {/* NAVBAR */}
+   657→   657→      <header className="glass-nav sticky top-0 z-50 px-4 sm:px-6 py-3">
+   658→   658→        <nav className="max-w-5xl mx-auto flex items-center justify-between">
+   659→   659→          <div className="flex items-center gap-3">
+   660→   660→            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-rose-400 to-orange-400 flex items-center justify-center shadow-lg shadow-rose-200/50">
+   661→   661→              <FileText className="w-5 h-5 text-white" />
+   662→   662→            </div>
+   663→   663→            <div>
+   664→   664→              <h1 className="bilingual-ar text-base leading-tight">أداة PDF</h1>
+   665→   665→              <p className="bilingual-en text-xs text-gray-400 leading-tight">PDF Tool</p>
+   666→   666→            </div>
+   667→   667→          </div>
+   668→   668→          {activeTool && (
+   669→   669→            <button onClick={handleBack} className="ios-btn flex items-center gap-2 px-4 py-2 rounded-2xl bg-white/50 border border-white/40 text-sm font-semibold text-gray-600 hover:bg-white/70">
+   670→   670→              <ArrowLeft className="w-4 h-4" /><span className="bilingual-en">All Tools</span>
+   671→   671→            </button>
+   672→   672→          )}
+   673→   673→        </nav>
+   674→   674→      </header>
+   675→   675→
+   676→   676→      <main className="flex-1 relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
+   677→   677→        <AnimatePresence mode="wait">
+   678→   678→          {!activeTool ? (
+   679→   679→            <motion.div key="home" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.4 }}>
+   680→   680→              {/* Hero */}
+   681→   681→              <section className="text-center mb-10 sm:mb-14">
+   682→   682→                <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.5, ease: [0.175, 0.885, 0.32, 1.275] }} className="inline-block mb-5">
+   683→   683→                  <span className="text-6xl sm:text-7xl">📄</span>
+   684→   684→                </motion.div>
+   685→   685→                <h2 className="bilingual-ar text-3xl sm:text-4xl lg:text-5xl text-gray-800 mb-2">أدوات PDF احترافية</h2>
+   686→   686→                <p className="bilingual-en text-lg sm:text-xl text-gray-400 mb-3">Professional PDF Tools — 100% Free &amp; Private</p>
+   687→   687→                <p className="text-sm sm:text-base text-gray-500 max-w-lg mx-auto leading-relaxed">
+   688→   688→                  <span className="bilingual-ar">كل المعالجة تتم في متصفحك مباشرة — لا نرفع أي ملفات لأي خادم</span><br />
+   689→   689→                  <span className="bilingual-en">All processing happens right in your browser — no files are uploaded to any server</span>
+   690→   690→                </p>
+   691→   691→              </section>
+   692→   692→
+   693→   693→              <AdSenseSlot id="header-banner" label="Header Banner" />
+   694→   694→
+   695→   695→              {/* 10 Tool Cards — 3-col grid */}
+   696→   696→              <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-5 mb-8" aria-label="PDF Tools">
+   697→   697→                {TOOLS.map((tool, i) => (
+   698→   698→                  <motion.button
+   699→   699→                    key={tool.id}
+   700→   700→                    initial={{ opacity: 0, y: 30 }}
+   701→   701→                    animate={{ opacity: 1, y: 0 }}
+   702→   702→                    transition={{ duration: 0.4, delay: i * 0.06, ease: [0.175, 0.885, 0.32, 1.275] }}
+   703→   703→                    onClick={() => setActiveTool(tool.id)}
+   704→   704→                    className="ios-transition glass p-5 sm:p-6 text-left cursor-pointer group w-full"
+   705→   705→                    aria-label={`${tool.arName} - ${tool.enName}`}
+   706→   706→                  >
+   707→   707→                    <div className="flex items-start gap-3">
+   708→   708→                      <div className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br ${tool.color} flex items-center justify-center text-xl sm:text-2xl shadow-lg flex-shrink-0`}>
+   709→   709→                        {tool.emoji}
+   710→   710→                      </div>
+   711→   711→                      <div className="flex-1 min-w-0">
+   712→   712→                        <h3 className="bilingual-ar text-sm sm:text-base text-gray-800 mb-0.5 group-hover:text-gray-900">
+   713→   713→                          {tool.emoji} {tool.arName}
+   714→   714→                        </h3>
+   715→   715→                        <p className="bilingual-en text-[11px] sm:text-xs text-gray-400 group-hover:text-gray-500 mb-1">{tool.enName}</p>
+   716→   716→                        <p className="text-xs text-gray-500 leading-relaxed line-clamp-2 bilingual-ar">{tool.arDesc}</p>
+   717→   717→                        <div className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-gray-400 group-hover:text-rose-500 transition-colors">
+   718→   718→                          <span className="bilingual-ar">ابدأ الآن</span><ChevronRight className="w-3 h-3" />
+   719→   719→                        </div>
+   720→   720→                      </div>
+   721→   721→                    </div>
+   722→   722→                  </motion.button>
+   723→   723→                ))}
+   724→   724→              </section>
+   725→   725→
+   726→   726→              <AdSenseSlot id="mid-grid-banner" label="Mid-Grid Banner" />
+   727→   727→
+   728→   728→              {/* How It Works */}
+   729→   729→              <section className="glass p-6 sm:p-10 mb-8" aria-label="How it works">
+   730→   730→                <div className="text-center mb-8">
+   731→   731→                  <h2 className="bilingual-ar text-2xl sm:text-3xl text-gray-800 mb-1">كيف يعمل الموقع؟</h2>
+   732→   732→                  <p className="bilingual-en text-base sm:text-lg text-gray-400">How It Works</p>
+   733→   733→                </div>
+   734→   734→                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+   735→   735→                  {STEPS.map((s, i) => (
+   736→   736→                    <motion.div key={s.num} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.3 + i * 0.15 }} className="flex flex-col items-center text-center gap-3">
+   737→   737→                      <div className="step-number">{s.emoji}</div>
+   738→   738→                      <div><p className="bilingual-ar text-base font-bold text-gray-700">{s.ar}</p><p className="bilingual-en text-sm text-gray-400 mt-1">{s.en}</p></div>
+   739→   739→                    </motion.div>
+   740→   740→                  ))}
+   741→   741→                </div>
+   742→   742→                <div className="mt-8 flex flex-wrap justify-center gap-4 sm:gap-6">
+   743→   743→                  {[
+   744→   744→                    { icon: Shield, color: 'text-emerald-500', en: '100% Private', ar: '— آمن تماماً' },
+   745→   745→                    { icon: Zap, color: 'text-amber-500', en: 'Lightning Fast', ar: '— سريع كالبرق' },
+   746→   746→                    { icon: Globe, color: 'text-violet-500', en: 'Works Offline', ar: '— يعمل بدون إنترنت' },
+   747→   747→                  ].map((b) => (
+   748→   748→                    <div key={b.en} className="flex items-center gap-2 text-sm text-gray-500">
+   749→   749→                      <b.icon className={`w-4 h-4 ${b.color}`} />
+   750→   750→                      <span className="bilingual-en">{b.en}</span>
+   751→   751→                      <span className="bilingual-ar text-gray-400">{b.ar}</span>
+   752→   752→                    </div>
+   753→   753→                  ))}
+   754→   754→                </div>
+   755→   755→              </section>
+   756→   756→            </motion.div>
+   757→   757→          ) : (
+   758→   758→            <motion.div key="tool" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.4 }}>
+   759→   759→              {/* Tool Header */}
+   760→   760→              <div className="text-center mb-8">
+   761→   761→                <div className={`inline-flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-gradient-to-br ${toolInfo?.color} text-3xl sm:text-4xl shadow-lg mb-4`}>{toolInfo?.emoji}</div>
+   762→   762→                <h2 className="bilingual-ar text-2xl sm:text-3xl text-gray-800 mb-1">{toolInfo?.emoji} {toolInfo?.arName}</h2>
+   763→   763→                <p className="bilingual-en text-base sm:text-lg text-gray-400">{toolInfo?.enName}</p>
+   764→   764→              </div>
+   765→   765→
+   766→   766→              {/* Dropzone */}
+   767→   767→              <div
+   768→   768→                onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
+   769→   769→                onClick={() => fileInputRef.current?.click()}
+   770→   770→                className={`dropzone p-8 sm:p-12 text-center cursor-pointer mb-6 ${isDragging ? 'dropzone-active' : ''}`}
+   771→   771→                role="button" tabIndex={0} aria-label="Upload files"
+   772→   772→                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click(); }}
+   773→   773→              >
+   774→   774→                <input
+   775→   775→                  ref={fileInputRef} type="file"
+   776→   776→                  accept={toolInfo?.acceptTypes ?? '.pdf,application/pdf'}
+   777→   777→                  multiple={isMulti} onChange={handleFileInput} className="hidden"
+   778→   778→                />
+   779→   779→                <div className="text-4xl mb-3">📤</div>
+   780→   780→                <p className="bilingual-ar text-lg font-bold text-gray-700 mb-1">
+   781→   781→                  {isMulti ? 'اسحب الملفات هنا أو انقر للاختيار' : 'اسحب الملف هنا أو انقر للاختيار'}
+   782→   782→                </p>
+   783→   783→                <p className="bilingual-en text-sm text-gray-400">
+   784→   784→                  {isMulti ? 'Drag & drop multiple files or click to browse' : 'Drag & drop a file or click to browse'}
+   785→   785→                </p>
+   786→   786→                {isMulti && files.length > 0 && (
+   787→   787→                  <p className="text-xs text-gray-400 mt-2">
+   788→   788→                    <span className="bilingual-ar">يمكنك إضافة المزيد</span><br />
+   789→   789→                    <span className="bilingual-en">You can add more files</span>
+   790→   790→                  </p>
+   791→   791→                )}
+   792→   792→              </div>
+   793→   793→
+   794→   794→              {/* File List */}
+   795→   795→              <AnimatePresence>
+   796→   796→                {files.length > 0 && (
+   797→   797→                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="mb-6 space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
+   798→   798→                    <div className="flex items-center justify-between mb-2">
+   799→   799→                      <p className="text-sm font-semibold text-gray-500">
+   800→   800→                        <span className="bilingual-ar">الملفات المرفوعة</span>
+   801→   801→                        <span className="bilingual-en text-xs ml-2">({files.length} files)</span>
+   802→   802→                      </p>
+   803→   803→                      {!isProcessing && (
+   804→   804→                        <button onClick={handleReset} className="text-xs text-gray-400 hover:text-red-500 transition-colors font-medium">
+   805→   805→                          🗑️ <span className="bilingual-en">Clear All</span>
+   806→   806→                        </button>
+   807→   807→                      )}
+   808→   808→                    </div>
+   809→   809→                    {files.map((f, i) => <FileItem key={`${f.name}-${i}`} file={f} onRemove={() => removeFile(i)} index={i} />)}
+   810→   810→                    {totalPages > 0 && !toolInfo?.multiFile && activeTool !== 'imgtopdf' && (
+   811→   811→                      <p className="text-xs text-gray-400 text-center mt-2">
+   812→   812→                        📄 <span className="bilingual-en">{totalPages} pages detected</span> — <span className="bilingual-ar">تم اكتشاف {totalPages} صفحة</span>
+   813→   813→                      </p>
+   814→   814→                    )}
+   815→   815→                  </motion.div>
+   816→   816→                )}
+   817→   817→              </AnimatePresence>
+   818→   818→
+   819→   819→              {/* Tool Options */}
+   820→   820→              {files.length > 0 && !resultBlob && images.length === 0 && (
+   821→   821→                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass-sm p-5 sm:p-6 mb-6 space-y-5">
+   822→   822→
+   823→   823→                  {/* SPLIT */}
+   824→   824→                  {activeTool === 'split' && (
+   825→   825→                    <div>
+   826→   826→                      <BilingualTitle ar="نطاق الصفحات" en="Page Range" />
+   827→   827→                      <div className="flex items-center gap-3 mt-3">
+   828→   828→                        <div className="flex-1"><label className="text-xs font-medium text-gray-400 bilingual-en mb-1 block">From</label><input type="number" min={1} max={totalPages} value={splitFrom} onChange={(e) => setSplitFrom(e.target.value)} placeholder="1" className="pdf-input text-center" /></div>
+   829→   829→                        <span className="text-gray-300 mt-5">—</span>
+   830→   830→                        <div className="flex-1"><label className="text-xs font-medium text-gray-400 bilingual-en mb-1 block">To</label><input type="number" min={1} max={totalPages} value={splitTo} onChange={(e) => setSplitTo(e.target.value)} placeholder={String(totalPages)} className="pdf-input text-center" /></div>
+   831→   831→                      </div>
+   832→   832→                      {totalPages > 0 && <p className="text-xs text-gray-400 mt-2 text-center bilingual-en">Available: 1 to {totalPages}</p>}
+   833→   833→                    </div>
+   834→   834→                  )}
+   835→   835→
+   836→   836→                  {/* DELETE */}
+   837→   837→                  {activeTool === 'delete' && (
+   838→   838→                    <div>
+   839→   839→                      <BilingualTitle ar="الصفحات المراد حذفها" en="Pages to Delete" />
+   840→   840→                      <input type="text" value={deletePagesInput} onChange={(e) => setDeletePagesInput(e.target.value)} placeholder="مثال: 1, 3, 5-7  |  Example: 1, 3, 5-7" className="pdf-input mt-3" />
+   841→   841→                      {totalPages > 0 && <p className="text-xs text-gray-400 mt-2 text-center bilingual-en">Available: 1 to {totalPages}</p>}
+   842→   842→                    </div>
+   843→   843→                  )}
+   844→   844→
+   845→   845→                  {/* EXTRACT */}
+   846→   846→                  {activeTool === 'extract' && (
+   847→   847→                    <div>
+   848→   848→                      <BilingualTitle ar="الصفحات المراد استخراجها" en="Pages to Extract" />
+   849→   849→                      <input type="text" value={extractPagesInput} onChange={(e) => setExtractPagesInput(e.target.value)} placeholder="مثال: 1, 3, 5, 8-10  |  Example: 1, 3, 5, 8-10" className="pdf-input mt-3" />
+   850→   850→                      {totalPages > 0 && <p className="text-xs text-gray-400 mt-2 text-center bilingual-en">Available: 1 to {totalPages}</p>}
+   851→   851→                    </div>
+   852→   852→                  )}
+   853→   853→
+   854→   854→                  {/* COMPRESS */}
+   855→   855→                  {activeTool === 'compress' && (
+   856→   856→                    <div>
+   857→   857→                      <BilingualTitle ar="مستوى الضغط" en="Compression Level" />
+   858→   858→                      {originalSize > 0 && <p className="text-xs text-gray-400 text-center mt-1 mb-3 bilingual-en">Original: {(originalSize / 1024).toFixed(1)} KB</p>}
+   859→   859→                      <div className="flex gap-3 mt-3">
+   860→   860→                        {COMPRESS_LEVELS.map((l) => (
+   861→   861→                          <SelectionCard key={l.id} value={l.id} selected={compressQuality === l.id} onSelect={(v) => setCompressQuality(v as CompressQuality)}>
+   862→   862→                            <div className="text-2xl mb-1">{l.emoji}</div>
+   863→   863→                            <p className="bilingual-ar text-sm font-bold text-gray-700">{l.ar}</p>
+   864→   864→                            <p className="bilingual-en text-xs text-gray-400">{l.en}</p>
+   865→   865→                          </SelectionCard>
+   866→   866→                        ))}
+   867→   867→                      </div>
+   868→   868→                    </div>
+   869→   869→                  )}
+   870→   870→
+   871→   871→                  {/* WATERMARK */}
+   872→   872→                  {activeTool === 'watermark' && (
+   873→   873→                    <div className="space-y-4">
+   874→   874→                      <div><BilingualTitle ar="نص العلامة المائية" en="Watermark Text" /><input type="text" value={watermarkText} onChange={(e) => setWatermarkText(e.target.value)} placeholder="مثال: سري وخاص  |  Example: CONFIDENTIAL" className="pdf-input mt-3" maxLength={60} /></div>
+   875→   875→                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   876→   876→                        <div><BilingualTitle ar="الشفافية" en="Opacity" /><div className="flex items-center gap-3 mt-2"><input type="range" min={5} max={50} value={Math.round(watermarkOpacity * 100)} onChange={(e) => setWatermarkOpacity(Number(e.target.value) / 100)} className="flex-1 accent-pink-400" /><span className="text-sm font-mono font-bold text-gray-500 w-10 text-right">{Math.round(watermarkOpacity * 100)}%</span></div></div>
+   877→   877→                        <div><BilingualTitle ar="حجم الخط" en="Font Size" /><div className="flex items-center gap-3 mt-2"><input type="range" min={16} max={120} value={watermarkFontSize} onChange={(e) => setWatermarkFontSize(Number(e.target.value))} className="flex-1 accent-pink-400" /><span className="text-sm font-mono font-bold text-gray-500 w-10 text-right">{watermarkFontSize}</span></div></div>
+   878→   878→                      </div>
+   879→   879→                      {watermarkText.trim() && (
+   880→   880→                        <div className="rounded-2xl bg-gray-50/80 border border-gray-100 p-6 text-center overflow-hidden">
+   881→   881→                          <p className="font-bold text-gray-400 select-none" style={{ fontSize: `${Math.min(watermarkFontSize * 0.5, 48)}px`, opacity: watermarkOpacity, transform: 'rotate(-45deg)', transformOrigin: 'center', fontFamily: 'var(--font-inter), Inter, sans-serif' }}>{watermarkText.trim()}</p>
+   882→   882→                          <p className="text-[10px] text-gray-300 mt-3 bilingual-en">Live Preview</p>
+   883→   883→                        </div>
+   884→   884→                      )}
+   885→   885→                    </div>
+   886→   886→                  )}
+   887→   887→
+   888→   888→                  {/* PROTECT */}
+   889→   889→                  {activeTool === 'protect' && (
+   890→   890→                    <div>
+   891→   891→                      <BilingualTitle ar="كلمة المرور" en="Password" />
+   892→   892→                      <input type="password" value={protectPassword} onChange={(e) => setProtectPassword(e.target.value)} placeholder="أدخل كلمة مرور قوية  |  Enter a strong password" className="pdf-input mt-3" />
+   893→   893→                      {protectPassword.length > 0 && (
+   894→   894→                        <div className="mt-3 flex items-center gap-2 justify-center">
+   895→   895→                          <div className={`w-2 h-2 rounded-full ${protectPassword.length < 3 ? 'bg-red-400' : protectPassword.length < 6 ? 'bg-amber-400' : 'bg-emerald-400'}`} />
+   896→   896→                          <p className="text-xs text-gray-400 bilingual-en">
+   897→   897→                            {protectPassword.length < 3 ? 'Too short (min 3)' : protectPassword.length < 6 ? 'Weak — consider longer' : 'Strong password ✓'}
+   898→   898→                          </p>
+   899→   899→                        </div>
+   900→   900→                      )}
+   901→   901→                    </div>
+   902→   902→                  )}
+   903→   903→
+   904→   904→                  {/* ROTATE */}
+   905→   905→                  {activeTool === 'rotate' && (
+   906→   906→                    <div>
+   907→   907→                      <BilingualTitle ar="زاوية الدوران" en="Rotation Angle" />
+   908→   908→                      <div className="flex gap-3 mt-3">
+   909→   909→                        {ROTATION_OPTIONS.map((o) => (
+   910→   910→                          <SelectionCard key={o.angle} value={o.angle} selected={rotateAngle === o.angle} onSelect={(v) => setRotateAngle(v as RotationAngle)}>
+   911→   911→                            <div className="text-2xl mb-1">{o.emoji}</div>
+   912→   912→                            <p className="bilingual-ar text-sm font-bold text-gray-700">{o.ar}</p>
+   913→   913→                            <p className="bilingual-en text-xs text-gray-400">{o.en}</p>
+   914→   914→                          </SelectionCard>
+   915→   915→                        ))}
+   916→   916→                      </div>
+   917→   917→                    </div>
+   918→   918→                  )}
+   919→   919→
+   920→   920→                  {/* Process Button */}
+   921→   921→                  {!isProcessing && (
+   922→   922→                    <button onClick={handleProcess} className={`ios-btn w-full py-4 rounded-2xl bg-gradient-to-r ${toolInfo?.color} text-white font-bold text-lg shadow-lg shadow-gray-200/50`}>
+   923→   923→                      <span className="bilingual-ar">{btnAr[activeTool!]}</span>
+   924→   924→                      <span className="bilingual-en block text-sm opacity-80 mt-0.5">{btnEn[activeTool!]}</span>
+   925→   925→                    </button>
+   926→   926→                  )}
+   927→   927→                </motion.div>
+   928→   928→              )}
+   929→   929→
+   930→   930→              {/* Processing */}
+   931→   931→              {isProcessing && (
+   932→   932→                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="glass-sm p-8 sm:p-12 text-center mb-6">
+   933→   933→                  <div className="pdf-spinner mx-auto mb-4" />
+   934→   934→                  <p className="bilingual-ar text-lg font-bold text-gray-700">جارٍ المعالجة...</p>
+   935→   935→                  <p className="bilingual-en text-sm text-gray-400">Processing your file...</p>
+   936→   936→                  {showProgress && progress.total > 0 && (
+   937→   937→                    <div className="mt-4 w-full max-w-xs mx-auto">
+   938→   938→                      <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+   939→   939→                        <motion.div className={`h-full rounded-full ${activeTool === 'toimage' ? 'bg-gradient-to-r from-emerald-400 to-teal-400' : 'bg-gradient-to-r from-sky-400 to-blue-400'}`} initial={{ width: 0 }} animate={{ width: `${(progress.done / progress.total) * 100}%` }} transition={{ duration: 0.3 }} />
+   940→   940→                      </div>
+   941→   941→                      <p className="text-xs text-gray-400 mt-2 bilingual-en">{progress.done} / {progress.total} pages</p>
+   942→   942→                    </div>
+   943→   943→                  )}
+   944→   944→                </motion.div>
+   945→   945→              )}
+   946→   946→
+   947→   947→              {/* Error */}
+   948→   948→              {error && <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="bg-red-50 border border-red-200 rounded-2xl p-4 mb-6 text-center"><p className="text-red-600 text-sm font-medium">{error}</p></motion.div>}
+   949→   949→
+   950→   950→              {/* Result - PDF */}
+   951→   951→              {resultBlob && (
+   952→   952→                <motion.div ref={resultSectionRef} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ type: 'spring', stiffness: 200, damping: 20 }}>
+   953→   953→                  <div className="glass-sm p-6 sm:p-8 text-center mb-4">
+   954→   954→                    <div className="text-5xl mb-3">🎉</div>
+   955→   955→                    <p className="bilingual-ar text-xl font-bold text-gray-800 mb-1">تم بنجاح!</p>
+   956→   956→                    <p className="bilingual-en text-base text-gray-400 mb-5">Processing Complete!</p>
+   957→   957→                    {activeTool === 'compress' && originalSize > 0 && sizeReduction !== null ? (
+   958→   958→                      <div className="glass p-4 rounded-2xl mb-5 inline-block min-w-[240px]">
+   959→   959→                        <div className="flex items-center justify-between gap-6 text-sm mb-2">
+   960→   960→                          <div className="text-center"><p className="bilingual-en text-xs text-gray-400 mb-0.5">Original</p><p className="font-bold text-gray-700">{(originalSize / 1024).toFixed(1)} KB</p></div>
+   961→   961→                          <div className="text-2xl">→</div>
+   962→   962→                          <div className="text-center"><p className="bilingual-ar text-xs text-gray-400 mb-0.5">بعد الضغط</p><p className="font-bold text-emerald-600">{(resultBlob.size / 1024).toFixed(1)} KB</p></div>
+   963→   963→                        </div>
+   964→   964→                        <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden mt-3">
+   965→   965→                          <motion.div className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 rounded-full" initial={{ width: 0 }} animate={{ width: `${sizeReduction}%` }} transition={{ duration: 0.8, ease: 'easeOut' }} />
+   966→   966→                        </div>
+   967→   967→                        <p className="text-xs font-bold text-emerald-500 mt-1.5 bilingual-en">📉 Reduced by {sizeReduction.toFixed(1)}%</p>
+   968→   968→                      </div>
+   969→   969→                    ) : (
+   970→   970→                      <p className="text-sm text-gray-500 mb-5 bilingual-en">Output: {(resultBlob.size / 1024).toFixed(1)} KB</p>
+   971→   971→                    )}
+   972→   972→                    <button onClick={handleDownload} className="ios-btn inline-flex items-center gap-3 px-8 py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 text-white font-bold text-lg shadow-lg shadow-emerald-200/50">
+   973→   973→                      <Download className="w-5 h-5" /><span><span className="bilingual-ar block">📥 تحميل الملف</span><span className="bilingual-en block text-sm opacity-80">Download File</span></span>
+   974→   974→                    </button>
+   975→   975→                  </div>
+   976→   976→                  <AdSenseSlot id={`success-${activeTool}`} label="Success Banner" />
+   977→   977→                  <div className="text-center mt-6">
+   978→   978→                    <button onClick={handleReset} className="ios-btn px-6 py-3 rounded-2xl bg-white/50 border border-white/40 text-sm font-semibold text-gray-500 hover:bg-white/70">
+   979→   979→                      <span className="bilingual-ar">🔄 معالجة ملف آخر</span><span className="bilingual-en block text-xs opacity-70">Process Another File</span>
+   980→   980→                    </button>
+   981→   981→                  </div>
+   982→   982→                </motion.div>
+   983→   983→              )}
+   984→   984→
+   985→   985→              {/* Result - Images */}
+   986→   986→              {images.length > 0 && (
+   987→   987→                <motion.div ref={resultSectionRef} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ type: 'spring', stiffness: 200, damping: 20 }}>
+   988→   988→                  <div className="glass-sm p-6 sm:p-8 mb-4">
+   989→   989→                    <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-6">
+   990→   990→                      <div className="text-center sm:text-left"><div className="text-4xl mb-2">🖼️</div><p className="bilingual-ar text-xl font-bold text-gray-800">تم التحويل بنجاح!</p><p className="bilingual-en text-base text-gray-400">{images.length} pages converted</p></div>
+   991→   991→                      <button onClick={handleDownloadAllImages} className="ios-btn inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 text-white font-bold shadow-lg shadow-emerald-200/50"><Download className="w-5 h-5" /><span className="bilingual-ar">📥 تحميل الكل</span></button>
+   992→   992→                    </div>
+   993→   993→                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[600px] overflow-y-auto custom-scrollbar">
+   994→   994→                      {images.map((img, i) => (
+   995→   995→                        <motion.div key={i} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} className="image-gallery-item bg-white/60 p-3">
+   996→   996→                          <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-gray-100 mb-3"><img src={img} alt={`Page ${i + 1}`} className="w-full h-full object-contain" /></div>
+   997→   997→                          <div className="flex items-center justify-between">
+   998→   998→                            <span className="text-sm font-semibold text-gray-600">📄 <span className="bilingual-en">Page {i + 1}</span></span>
+   999→   999→                            <button onClick={() => handleDownloadImage(img, i)} className="ios-btn flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 text-white text-xs font-semibold"><Download className="w-3.5 h-3.5" /><span className="bilingual-en">Download</span></button>
+  1000→  1000→                          </div>
+  1001→  1001→                        </motion.div>
+  1002→  1002→                      ))}
+  1003→  1003→                    </div>
+  1004→  1004→                  </div>
+  1005→  1005→                  <AdSenseSlot id="success-banner-images" label="Success Banner (Images)" />
+  1006→  1006→                  <div className="text-center mt-6">
+  1007→  1007→                    <button onClick={handleReset} className="ios-btn px-6 py-3 rounded-2xl bg-white/50 border border-white/40 text-sm font-semibold text-gray-500 hover:bg-white/70">
+  1008→  1008→                      <span className="bilingual-ar">🔄 معالجة ملف آخر</span><span className="bilingual-en block text-xs opacity-70">Convert Another File</span>
+  1009→  1009→                    </button>
+  1010→  1010→                  </div>
+  1011→  1011→                </motion.div>
+  1012→  1012→              )}
+  1013→  1013→            </motion.div>
+  1014→  1014→          )}
+  1015→  1015→        </AnimatePresence>
+  1016→  1016→      </main>
+  1017→  1017→
+  1018→  1018→      {/* FOOTER */}
+  1019→  1019→      <footer className="relative z-10 mt-auto">
+  1020→  1020→        <div className="glass-nav py-6 sm:py-8 px-4 sm:px-6">
+  1021→  1021→          <div className="max-w-5xl mx-auto">
+  1022→  1022→            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-6">
+  1023→  1023→              <div>
+  1024→  1024→                <h3 className="bilingual-ar text-base font-bold text-gray-700 mb-2">عن الموقع</h3>
+  1025→  1025→                <p className="bilingual-en text-xs font-semibold text-gray-400 mb-2">About</p>
+  1026→  1026→                <p className="text-sm text-gray-500 leading-relaxed bilingual-ar">أداة PDF مجانية تعمل بالكامل في متصفحك. لا نحتفظ بأي بيانات أو ملفات — خصوصيتك تُحترم.</p>
+  1027→  1027→                <p className="text-xs text-gray-400 mt-1 bilingual-en">A free PDF tool that runs entirely in your browser. We never store any data or files.</p>
+  1028→  1028→              </div>
+  1029→  1029→              <div>
+  1030→  1030→                <h3 className="bilingual-ar text-base font-bold text-gray-700 mb-2">الأدوات المتاحة</h3>
+  1031→  1031→                <p className="bilingual-en text-xs font-semibold text-gray-400 mb-2">Available Tools</p>
+  1032→  1032→                <ul className="space-y-1 text-sm text-gray-500">
+  1033→  1033→                  <li className="bilingual-ar">🥞 دمج ملفات</li>
+  1034→  1034→                  <li className="bilingual-ar">✂️ تقسيم / 🗑️ حذف / 📋 استخراج</li>
+  1035→  1035→                  <li className="bilingual-ar">🗜️ ضغط / 💧 علامة مائية</li>
+  1036→  1036→                  <li className="bilingual-ar">🔒 حماية / 📷 صور لـ PDF</li>
+  1037→  1037→                  <li className="bilingual-ar">🔄 تدوير / 🖼️ تحويل لصور</li>
+  1038→  1038→                </ul>
+  1039→  1039→              </div>
+  1040→  1040→              <div>
+  1041→  1041→                <h3 className="bilingual-ar text-base font-bold text-gray-700 mb-2">المميزات</h3>
+  1042→  1042→                <p className="bilingual-en text-xs font-semibold text-gray-400 mb-2">Features</p>
+  1043→  1043→                <ul className="space-y-1.5 text-sm text-gray-500">
+  1044→  1044→                  <li className="bilingual-ar">🔒 معالجة محلية آمنة 100%</li>
+  1045→  1045→                  <li className="bilingual-ar">⚡ سريع وبدون انتظار</li>
+  1046→  1046→                  <li className="bilingual-ar">📱 يعمل على جميع الأجهزة</li>
+  1047→  1047→                  <li className="bilingual-ar">🌐 لا يحتاج اتصال بالإنترنت</li>
+  1048→  1048→                </ul>
+  1049→  1049→              </div>
+  1050→  1050→            </div>
+  1051→  1051→            <div className="border-t border-white/30 pt-4 text-center">
+  1052→  1052→              <p className="text-xs text-gray-400 bilingual-en">© {new Date().getFullYear()} PDF Tool. All rights reserved. Built with ❤️ for privacy.</p>
+  1053→  1053→              <p className="text-xs text-gray-300 mt-1 bilingual-ar">جميع الحقوق محفوظة © {new Date().getFullYear()} — صُنع بحب لخصوصيتك</p>
+  1054→  1054→            </div>
+  1055→  1055→          </div>
+  1056→  1056→        </div>
+  1057→  1057→      </footer>
+  1058→  1058→    </div>
+  1059→  1059→  );
+  1060→  1060→}

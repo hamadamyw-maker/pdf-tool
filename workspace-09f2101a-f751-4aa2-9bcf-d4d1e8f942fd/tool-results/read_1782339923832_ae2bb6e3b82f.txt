@@ -1,0 +1,1006 @@
+     1→     1→'use client';
+     2→     2→
+     3→     3→import { useState, useRef, useCallback, type DragEvent, type ChangeEvent } from 'react';
+     4→     4→import { PDFDocument } from 'pdf-lib';
+     5→     5→import confetti from 'canvas-confetti';
+     6→     6→import { motion, AnimatePresence } from 'framer-motion';
+     7→     7→import { FileText, X, Download, Loader2, ArrowLeft, ChevronRight, Shield, Zap, Globe } from 'lucide-react';
+     8→     8→
+     9→     9→/* ================================================================
+    10→    10→   TYPES
+    11→    11→   ================================================================ */
+    12→    12→type ToolType = 'merge' | 'split' | 'delete' | 'toimage';
+    13→    13→
+    14→    14→interface ToolInfo {
+    15→    15→  id: ToolType;
+    16→    16→  emoji: string;
+    17→    17→  arName: string;
+    18→    18→  enName: string;
+    19→    19→  arDesc: string;
+    20→    20→  enDesc: string;
+    21→    21→  color: string;
+    22→    22→  bgGrad: string;
+    23→    23→}
+    24→    24→
+    25→    25→/* ================================================================
+    26→    26→   CONSTANTS
+    27→    27→   ================================================================ */
+    28→    28→const TOOLS: ToolInfo[] = [
+    29→    29→  {
+    30→    30→    id: 'merge',
+    31→    31→    emoji: '🥞',
+    32→    32→    arName: 'دمج ملفات PDF',
+    33→    33→    enName: 'Merge PDF Files',
+    34→    34→    arDesc: 'اجمع عدة ملفات في ملف واحد بسهولة',
+    35→    35→    enDesc: 'Combine multiple PDFs into one seamlessly',
+    36→    36→    color: 'from-rose-400 to-orange-400',
+    37→    37→    bgGrad: 'from-rose-50 to-orange-50',
+    38→    38→  },
+    39→    39→  {
+    40→    40→    id: 'split',
+    41→    41→    emoji: '✂️',
+    42→    42→    arName: 'تقسيم الملف',
+    43→    43→    enName: 'Split PDF',
+    44→    44→    arDesc: 'استخراج نطاق صفحات محدد من الملف',
+    45→    45→    enDesc: 'Extract a specific page range from a PDF',
+    46→    46→    color: 'from-violet-400 to-purple-400',
+    47→    47→    bgGrad: 'from-violet-50 to-purple-50',
+    48→    48→  },
+    49→    49→  {
+    50→    50→    id: 'delete',
+    51→    51→    emoji: '🗑️',
+    52→    52→    arName: 'حذف صفحات',
+    53→    53→    enName: 'Delete Pages',
+    54→    54→    arDesc: 'إزالة الصفحات غير المرغوبة من الملف',
+    55→    55→    enDesc: 'Remove unwanted pages from your document',
+    56→    56→    color: 'from-amber-400 to-yellow-400',
+    57→    57→    bgGrad: 'from-amber-50 to-yellow-50',
+    58→    58→  },
+    59→    59→  {
+    60→    60→    id: 'toimage',
+    61→    61→    emoji: '🖼️',
+    62→    62→    arName: 'تحويل لصور',
+    63→    63→    enName: 'PDF to Image',
+    64→    64→    arDesc: 'حوّل صفحات PDF إلى صور عالية الجودة',
+    65→    65→    enDesc: 'Convert PDF pages to high-quality images',
+    66→    66→    color: 'from-emerald-400 to-teal-400',
+    67→    67→    bgGrad: 'from-emerald-50 to-teal-50',
+    68→    68→  },
+    69→    69→];
+    70→    70→
+    71→    71→const STEPS = [
+    72→    72→  { num: '1', ar: 'اختر الأداة المناسبة', en: 'Choose your tool', emoji: '🎯' },
+    73→    73→  { num: '2', ar: 'ارفع ملفات PDF', en: 'Upload your PDF files', emoji: '📤' },
+    74→    74→  { num: '3', ar: 'اضغط معالجة وانتظر النتيجة', en: 'Process & download result', emoji: '✨' },
+    75→    75→];
+    76→    76→
+    77→    77→/* ================================================================
+    78→    78→   CONFETTI HELPERS
+    79→    79→   ================================================================ */
+    80→    80→const fireConfetti = () => {
+    81→    81→  const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 9999 };
+    82→    82→  confetti({ ...defaults, particleCount: 80, origin: { x: 0.3, y: 0.6 } });
+    83→    83→  confetti({ ...defaults, particleCount: 80, origin: { x: 0.7, y: 0.6 } });
+    84→    84→  setTimeout(() => {
+    85→    85→    confetti({ ...defaults, particleCount: 50, origin: { x: 0.5, y: 0.4 } });
+    86→    86→  }, 200);
+    87→    87→};
+    88→    88→
+    89→    89→/* ================================================================
+    90→    90→   PDF PROCESSING FUNCTIONS
+    91→    91→   ================================================================ */
+    92→    92→
+    93→    93→const readAsArrayBuffer = (file: File): Promise<ArrayBuffer> =>
+    94→    94→  new Promise((resolve, reject) => {
+    95→    95→    const reader = new FileReader();
+    96→    96→    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    97→    97→    reader.onerror = reject;
+    98→    98→    reader.readAsArrayBuffer(file);
+    99→    99→  });
+   100→   100→
+   101→   101→async function mergePdfs(files: File[]): Promise<Uint8Array> {
+   102→   102→  const mergedPdf = await PDFDocument.create();
+   103→   103→  for (const file of files) {
+   104→   104→    const bytes = await readAsArrayBuffer(file);
+   105→   105→    const pdf = await PDFDocument.load(bytes);
+   106→   106→    const pages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
+   107→   107→    pages.forEach((page) => mergedPdf.addPage(page));
+   108→   108→  }
+   109→   109→  return mergedPdf.save();
+   110→   110→}
+   111→   111→
+   112→   112→async function splitPdf(file: File, from: number, to: number): Promise<Uint8Array> {
+   113→   113→  const bytes = await readAsArrayBuffer(file);
+   114→   114→  const srcPdf = await PDFDocument.load(bytes);
+   115→   115→  const newPdf = await PDFDocument.create();
+   116→   116→  const start = Math.max(1, from) - 1;
+   117→   117→  const end = Math.min(srcPdf.getPageCount(), to);
+   118→   118→  const indices = Array.from({ length: end - start }, (_, i) => start + i);
+   119→   119→  const pages = await newPdf.copyPages(srcPdf, indices);
+   120→   120→  pages.forEach((page) => newPdf.addPage(page));
+   121→   121→  return newPdf.save();
+   122→   122→}
+   123→   123→
+   124→   124→async function deletePdfPages(file: File, pagesToDelete: number[]): Promise<Uint8Array> {
+   125→   125→  const bytes = await readAsArrayBuffer(file);
+   126→   126→  const srcPdf = await PDFDocument.load(bytes);
+   127→   127→  const newPdf = await PDFDocument.create();
+   128→   128→  const allIndices = srcPdf.getPageIndices();
+   129→   129→  const deleteSet = new Set(pagesToDelete.map((p) => p - 1));
+   130→   130→  const keepIndices = allIndices.filter((i) => !deleteSet.has(i));
+   131→   131→  if (keepIndices.length === 0) throw new Error('Cannot delete all pages');
+   132→   132→  const pages = await newPdf.copyPages(srcPdf, keepIndices);
+   133→   133→  pages.forEach((page) => newPdf.addPage(page));
+   134→   134→  return newPdf.save();
+   135→   135→}
+   136→   136→
+   137→   137→async function pdfToImages(
+   138→   138→  file: File,
+   139→   139→  onProgress: (done: number, total: number) => void,
+   140→   140→): Promise<string[]> {
+   141→   141→  // Dynamically import pdfjs-dist to avoid SSR issues
+   142→   142→  const pdfjsLib = await import('pdfjs-dist');
+   143→   143→  // @ts-expect-error - GlobalWorkerOptions exists
+   144→   144→  pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+   145→   145→
+   146→   146→  const bytes = await readAsArrayBuffer(file);
+   147→   147→  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(bytes) });
+   148→   148→  const pdf = await loadingTask.promise;
+   149→   149→  const totalPages = pdf.numPages;
+   150→   150→  const imageUrls: string[] = [];
+   151→   151→
+   152→   152→  for (let i = 1; i <= totalPages; i++) {
+   153→   153→    const page = await pdf.getPage(i);
+   154→   154→    const scale = 2;
+   155→   155→    const viewport = page.getViewport({ scale });
+   156→   156→    const canvas = document.createElement('canvas');
+   157→   157→    canvas.width = viewport.width;
+   158→   158→    canvas.height = viewport.height;
+   159→   159→    const ctx = canvas.getContext('2d');
+   160→   160→    if (!ctx) continue;
+   161→   161→    await page.render({ canvasContext: ctx, viewport }).promise;
+   162→   162→    imageUrls.push(canvas.toDataURL('image/png'));
+   163→   163→    onProgress(i, totalPages);
+   164→   164→  }
+   165→   165→
+   166→   166→  return imageUrls;
+   167→   167→}
+   168→   168→
+   169→   169→async function getPdfPageCount(file: File): Promise<number> {
+   170→   170→  const bytes = await readAsArrayBuffer(file);
+   171→   171→  const pdf = await PDFDocument.load(bytes);
+   172→   172→  return pdf.getPageCount();
+   173→   173→}
+   174→   174→
+   175→   175→/* ================================================================
+   176→   176→   DOWNLOAD HELPER
+   177→   177→   ================================================================ */
+   178→   178→function downloadBlob(blob: Blob, filename: string) {
+   179→   179→  const url = URL.createObjectURL(blob);
+   180→   180→  const a = document.createElement('a');
+   181→   181→  a.href = url;
+   182→   182→  a.download = filename;
+   183→   183→  document.body.appendChild(a);
+   184→   184→  a.click();
+   185→   185→  document.body.removeChild(a);
+   186→   186→  setTimeout(() => URL.revokeObjectURL(url), 5000);
+   187→   187→}
+   188→   188→
+   189→   189→function downloadDataUrl(dataUrl: string, filename: string) {
+   190→   190→  const a = document.createElement('a');
+   191→   191→  a.href = dataUrl;
+   192→   192→  a.download = filename;
+   193→   193→  document.body.appendChild(a);
+   194→   194→  a.click();
+   195→   195→  document.body.removeChild(a);
+   196→   196→}
+   197→   197→
+   198→   198→/* ================================================================
+   199→   199→   COMPONENTS
+   200→   200→   ================================================================ */
+   201→   201→
+   202→   202→/* -- AdSense Placeholder -- */
+   203→   203→function AdSenseSlot({ id, label }: { id: string; label: string }) {
+   204→   204→  return (
+   205→   205→    <div className="glass-adsense w-full flex flex-col items-center justify-center py-6 px-4 my-4">
+   206→   206→      <div className="text-center space-y-2">
+   207→   207→        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/40 text-xs text-gray-400 font-medium tracking-wide">
+   208→   208→          <span>📢</span> ADVERTISEMENT
+   209→   209→        </div>
+   210→   210→        <p className="text-[11px] text-gray-300">Google AdSense — {label}</p>
+   211→   211→        {/* Real AdSense would go here: <ins className="adsbygoogle" ... /> */}
+   212→   212→      </div>
+   213→   213→    </div>
+   214→   214→  );
+   215→   215→}
+   216→   216→
+   217→   217→/* -- Bilingual Title -- */
+   218→   218→function BilingualTitle({ ar, en, arClass = '', enClass = '' }: { ar: string; en: string; arClass?: string; enClass?: string }) {
+   219→   219→  return (
+   220→   220→    <div className="text-center leading-tight">
+   221→   221→      <div className={`bilingual-ar text-lg sm:text-xl ${arClass}`}>{ar}</div>
+   222→   222→      <div className={`bilingual-en text-sm sm:text-base text-gray-500 mt-0.5 ${enClass}`}>{en}</div>
+   223→   223→    </div>
+   224→   224→  );
+   225→   225→}
+   226→   226→
+   227→   227→/* -- File Item -- */
+   228→   228→function FileItem({ file, onRemove, index }: { file: File; onRemove: () => void; index: number }) {
+   229→   229→  const sizeKB = (file.size / 1024).toFixed(1);
+   230→   230→  return (
+   231→   231→    <motion.div
+   232→   232→      initial={{ opacity: 0, x: -20 }}
+   233→   233→      animate={{ opacity: 1, x: 0 }}
+   234→   234→      exit={{ opacity: 0, x: 20 }}
+   235→   235→      className="file-item"
+   236→   236→    >
+   237→   237→      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-red-400 to-orange-400 flex items-center justify-center flex-shrink-0">
+   238→   238→        <FileText className="w-5 h-5 text-white" />
+   239→   239→      </div>
+   240→   240→      <div className="flex-1 min-w-0">
+   241→   241→        <p className="font-semibold text-sm truncate">{file.name}</p>
+   242→   242→        <p className="text-xs text-gray-400">{sizeKB} KB</p>
+   243→   243→      </div>
+   244→   244→      <div className="flex items-center gap-2">
+   245→   245→        <span className="text-xs font-medium text-gray-400 bg-gray-100 rounded-lg px-2 py-1">#{index + 1}</span>
+   246→   246→        <button
+   247→   247→          onClick={onRemove}
+   248→   248→          className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-red-50 transition-colors text-gray-400 hover:text-red-500"
+   249→   249→        >
+   250→   250→          <X className="w-4 h-4" />
+   251→   251→        </button>
+   252→   252→      </div>
+   253→   253→    </motion.div>
+   254→   254→  );
+   255→   255→}
+   256→   256→
+   257→   257→/* ================================================================
+   258→   258→   MAIN PAGE COMPONENT
+   259→   259→   ================================================================ */
+   260→   260→export default function Home() {
+   261→   261→  /* -- State -- */
+   262→   262→  const [activeTool, setActiveTool] = useState<ToolType | null>(null);
+   263→   263→  const [files, setFiles] = useState<File[]>([]);
+   264→   264→  const [isProcessing, setIsProcessing] = useState(false);
+   265→   265→  const [resultBlob, setResultBlob] = useState<Blob | null>(null);
+   266→   266→  const [images, setImages] = useState<string[]>([]);
+   267→   267→  const [splitFrom, setSplitFrom] = useState('');
+   268→   268→  const [splitTo, setSplitTo] = useState('');
+   269→   269→  const [deletePagesInput, setDeletePagesInput] = useState('');
+   270→   270→  const [totalPages, setTotalPages] = useState(0);
+   271→   271→  const [isDragging, setIsDragging] = useState(false);
+   272→   272→  const [error, setError] = useState<string | null>(null);
+   273→   273→  const [convertProgress, setConvertProgress] = useState({ done: 0, total: 0 });
+   274→   274→
+   275→   275→  const fileInputRef = useRef<HTMLInputElement>(null);
+   276→   276→  const resultSectionRef = useRef<HTMLDivElement>(null);
+   277→   277→
+   278→   278→  const selectedToolInfo = TOOLS.find((t) => t.id === activeTool);
+   279→   279→  const isMultiFile = activeTool === 'merge';
+   280→   280→  const acceptMultiple = activeTool === 'merge';
+   281→   281→
+   282→   282→  /* -- File Handlers -- */
+   283→   283→  const addFiles = useCallback(
+   284→   284→    (newFiles: FileList | File[]) => {
+   285→   285→      const fileArr = Array.from(newFiles);
+   286→   286→      const pdfFiles = fileArr.filter((f) => f.type === 'application/pdf' || f.name.endsWith('.pdf'));
+   287→   287→      if (pdfFiles.length === 0) {
+   288→   288→        setError('يرجى اختيار ملفات PDF فقط / Please select PDF files only');
+   289→   289→        return;
+   290→   290→      }
+   291→   291→      setError(null);
+   292→   292→      if (isMultiFile) {
+   293→   293→        setFiles((prev) => [...prev, ...pdfFiles]);
+   294→   294→      } else {
+   295→   295→        setFiles([pdfFiles[0]]);
+   296→   296→      }
+   297→   297→      // Get page count for single-file tools
+   298→   298→      if (!isMultiFile && pdfFiles[0]) {
+   299→   299→        getPdfPageCount(pdfFiles[0]).then(setTotalPages).catch(() => {});
+   300→   300→      }
+   301→   301→    },
+   302→   302→    [isMultiFile],
+   303→   303→  );
+   304→   304→
+   305→   305→  const removeFile = useCallback((index: number) => {
+   306→   306→    setFiles((prev) => prev.filter((_, i) => i !== index));
+   307→   307→    setResultBlob(null);
+   308→   308→    setImages([]);
+   309→   309→    setTotalPages(0);
+   310→   310→  }, []);
+   311→   311→
+   312→   312→  const handleDragOver = useCallback((e: DragEvent) => {
+   313→   313→    e.preventDefault();
+   314→   314→    e.stopPropagation();
+   315→   315→    setIsDragging(true);
+   316→   316→  }, []);
+   317→   317→
+   318→   318→  const handleDragLeave = useCallback((e: DragEvent) => {
+   319→   319→    e.preventDefault();
+   320→   320→    e.stopPropagation();
+   321→   321→    setIsDragging(false);
+   322→   322→  }, []);
+   323→   323→
+   324→   324→  const handleDrop = useCallback(
+   325→   325→    (e: DragEvent) => {
+   326→   326→      e.preventDefault();
+   327→   327→      e.stopPropagation();
+   328→   328→      setIsDragging(false);
+   329→   329→      if (e.dataTransfer.files.length > 0) addFiles(e.dataTransfer.files);
+   330→   330→    },
+   331→   331→    [addFiles],
+   332→   332→  );
+   333→   333→
+   334→   334→  const handleFileInput = useCallback(
+   335→   335→    (e: ChangeEvent<HTMLInputElement>) => {
+   336→   336→      if (e.target.files && e.target.files.length > 0) addFiles(e.target.files);
+   337→   337→      e.target.value = '';
+   338→   338→    },
+   339→   339→    [addFiles],
+   340→   340→  );
+   341→   341→
+   342→   342→  /* -- Processing Handlers -- */
+   343→   343→  const handleProcess = async () => {
+   344→   344→    if (files.length === 0) {
+   345→   345→      setError('يرجى رفع ملف أولاً / Please upload a file first');
+   346→   346→      return;
+   347→   347→    }
+   348→   348→
+   349→   349→    setError(null);
+   350→   350→    setIsProcessing(true);
+   351→   351→    setResultBlob(null);
+   352→   352→    setImages([]);
+   353→   353→
+   354→   354→    try {
+   355→   355→      let result: Uint8Array | string[] | null = null;
+   356→   356→
+   357→   357→      switch (activeTool) {
+   358→   358→        case 'merge': {
+   359→   359→          if (files.length < 2) {
+   360→   360→            throw new Error('يرجى رفع ملفين على الأقل للدمج / Please upload at least 2 files to merge');
+   361→   361→          }
+   362→   362→          result = await mergePdfs(files);
+   363→   363→          break;
+   364→   364→        }
+   365→   365→        case 'split': {
+   366→   366→          const from = parseInt(splitFrom, 10);
+   367→   367→          const to = parseInt(splitTo, 10);
+   368→   368→          if (isNaN(from) || isNaN(to) || from < 1 || to > totalPages || from > to) {
+   369→   369→            throw new Error(`يرجى إدخال نطاق صفحات صحيح (1 - ${totalPages}) / Please enter a valid page range`);
+   370→   370→          }
+   371→   371→          result = await splitPdf(files[0], from, to);
+   372→   372→          break;
+   373→   373→        }
+   374→   374→        case 'delete': {
+   375→   375→          const pages = deletePagesInput
+   376→   376→            .split(',')
+   377→   377→            .map((s) => parseInt(s.trim(), 10))
+   378→   378→            .filter((n) => !isNaN(n) && n >= 1 && n <= totalPages);
+   379→   379→          if (pages.length === 0) {
+   380→   380→            throw new Error('يرجى إدخال أرقام الصفحات المراد حذفها / Please enter valid page numbers to delete');
+   381→   381→          }
+   382→   382→          const uniquePages = [...new Set(pages)];
+   383→   383→          if (uniquePages.length >= totalPages) {
+   384→   384→            throw new Error('لا يمكنك حذف جميع الصفحات / Cannot delete all pages');
+   385→   385→          }
+   386→   386→          result = await deletePdfPages(files[0], uniquePages);
+   387→   387→          break;
+   388→   388→        }
+   389→   389→        case 'toimage': {
+   390→   390→          const imgs = await pdfToImages(files[0], (done, total) => {
+   391→   391→            setConvertProgress({ done, total });
+   392→   392→          });
+   393→   393→          setImages(imgs);
+   394→   394→          fireConfetti();
+   395→   395→          break;
+   396→   396→        }
+   397→   397→      }
+   398→   398→
+   399→   399→      if (result instanceof Uint8Array) {
+   400→   400→        const blob = new Blob([result], { type: 'application/pdf' });
+   401→   401→        setResultBlob(blob);
+   402→   402→        fireConfetti();
+   403→   403→        setTimeout(() => {
+   404→   404→          resultSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+   405→   405→        }, 300);
+   406→   406→      }
+   407→   407→    } catch (err) {
+   408→   408→      setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع / An unexpected error occurred');
+   409→   409→    } finally {
+   410→   410→      setIsProcessing(false);
+   411→   411→    }
+   412→   412→  };
+   413→   413→
+   414→   414→  const handleDownload = () => {
+   415→   415→    if (!resultBlob || !files[0]) return;
+   416→   416→    const baseName = files[0].name.replace('.pdf', '');
+   417→   417→    const suffix = activeTool === 'merge' ? '_merged' : activeTool === 'split' ? `_pages_${splitFrom}-${splitTo}` : '_edited';
+   418→   418→    downloadBlob(resultBlob, `${baseName}${suffix}.pdf`);
+   419→   419→  };
+   420→   420→
+   421→   421→  const handleDownloadImage = (dataUrl: string, index: number) => {
+   422→   422→    downloadDataUrl(dataUrl, `page_${index + 1}.png`);
+   423→   423→  };
+   424→   424→
+   425→   425→  const handleDownloadAllImages = () => {
+   426→   426→    images.forEach((url, i) => {
+   427→   427→      setTimeout(() => downloadDataUrl(url, `page_${i + 1}.png`), i * 200);
+   428→   428→    });
+   429→   429→  };
+   430→   430→
+   431→   431→  const handleReset = () => {
+   432→   432→    setFiles([]);
+   433→   433→    setResultBlob(null);
+   434→   434→    setImages([]);
+   435→   435→    setTotalPages(0);
+   436→   436→    setSplitFrom('');
+   437→   437→    setSplitTo('');
+   438→   438→    setDeletePagesInput('');
+   439→   439→    setError(null);
+   440→   440→    setConvertProgress({ done: 0, total: 0 });
+   441→   441→  };
+   442→   442→
+   443→   443→  const handleBackToTools = () => {
+   444→   444→    handleReset();
+   445→   445→    setActiveTool(null);
+   446→   446→  };
+   447→   447→
+   448→   448→  /* ================================================================
+   449→   449→     RENDER
+   450→   450→     ================================================================ */
+   451→   451→  return (
+   452→   452→    <div className="min-h-screen flex flex-col relative">
+   453→   453→      {/* Background Blobs */}
+   454→   454→      <div className="blob blob-1" aria-hidden="true" />
+   455→   455→      <div className="blob blob-2" aria-hidden="true" />
+   456→   456→      <div className="blob blob-3" aria-hidden="true" />
+   457→   457→      <div className="blob blob-4" aria-hidden="true" />
+   458→   458→
+   459→   459→      {/* ===== NAVBAR ===== */}
+   460→   460→      <header className="glass-nav sticky top-0 z-50 px-4 sm:px-6 py-3">
+   461→   461→        <nav className="max-w-5xl mx-auto flex items-center justify-between">
+   462→   462→          <div className="flex items-center gap-3">
+   463→   463→            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-rose-400 to-orange-400 flex items-center justify-center shadow-lg shadow-rose-200/50">
+   464→   464→              <FileText className="w-5 h-5 text-white" />
+   465→   465→            </div>
+   466→   466→            <div>
+   467→   467→              <h1 className="bilingual-ar text-base leading-tight">أداة PDF</h1>
+   468→   468→              <p className="bilingual-en text-xs text-gray-400 leading-tight">PDF Tool</p>
+   469→   469→            </div>
+   470→   470→          </div>
+   471→   471→          {activeTool && (
+   472→   472→            <button
+   473→   473→              onClick={handleBackToTools}
+   474→   474→              className="ios-btn flex items-center gap-2 px-4 py-2 rounded-2xl bg-white/50 border border-white/40 text-sm font-semibold text-gray-600 hover:bg-white/70"
+   475→   475→            >
+   476→   476→              <ArrowLeft className="w-4 h-4" />
+   477→   477→              <span className="bilingual-en">All Tools</span>
+   478→   478→            </button>
+   479→   479→          )}
+   480→   480→        </nav>
+   481→   481→      </header>
+   482→   482→
+   483→   483→      <main className="flex-1 relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
+   484→   484→        <AnimatePresence mode="wait">
+   485→   485→          {!activeTool ? (
+   486→   486→            /* ===== HOME VIEW ===== */
+   487→   487→            <motion.div
+   488→   488→              key="home"
+   489→   489→              initial={{ opacity: 0, y: 20 }}
+   490→   490→              animate={{ opacity: 1, y: 0 }}
+   491→   491→              exit={{ opacity: 0, y: -20 }}
+   492→   492→              transition={{ duration: 0.4 }}
+   493→   493→            >
+   494→   494→              {/* Hero */}
+   495→   495→              <section className="text-center mb-10 sm:mb-14">
+   496→   496→                <motion.div
+   497→   497→                  initial={{ scale: 0.8, opacity: 0 }}
+   498→   498→                  animate={{ scale: 1, opacity: 1 }}
+   499→   499→                  transition={{ duration: 0.5, ease: [0.175, 0.885, 0.32, 1.275] }}
+   500→   500→                  className="inline-block mb-5"
+   501→   501→                >
+   502→   502→                  <span className="text-6xl sm:text-7xl">📄</span>
+   503→   503→                </motion.div>
+   504→   504→                <h2 className="bilingual-ar text-3xl sm:text-4xl lg:text-5xl text-gray-800 mb-2">
+   505→   505→                  أدوات PDF احترافية
+   506→   506→                </h2>
+   507→   507→                <p className="bilingual-en text-lg sm:text-xl text-gray-400 mb-3">
+   508→   508→                  Professional PDF Tools — 100% Free &amp; Private
+   509→   509→                </p>
+   510→   510→                <p className="text-sm sm:text-base text-gray-500 max-w-lg mx-auto leading-relaxed">
+   511→   511→                  <span className="bilingual-ar">كل المعالجة تتم في متصفحك مباشرة — لا نرفع أي ملفات لأي خادم</span>
+   512→   512→                  <br />
+   513→   513→                  <span className="bilingual-en">All processing happens right in your browser — no files are uploaded to any server</span>
+   514→   514→                </p>
+   515→   515→              </section>
+   516→   516→
+   517→   517→              {/* AdSense Slot 1 - Header Banner */}
+   518→   518→              <AdSenseSlot id="header-banner" label="Header Banner" />
+   519→   519→
+   520→   520→              {/* Tool Cards Grid */}
+   521→   521→              <section className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6 mb-8" aria-label="PDF Tools">
+   522→   522→                {TOOLS.map((tool, i) => (
+   523→   523→                  <motion.button
+   524→   524→                    key={tool.id}
+   525→   525→                    initial={{ opacity: 0, y: 30 }}
+   526→   526→                    animate={{ opacity: 1, y: 0 }}
+   527→   527→                    transition={{ duration: 0.4, delay: i * 0.1, ease: [0.175, 0.885, 0.32, 1.275] }}
+   528→   528→                    onClick={() => setActiveTool(tool.id)}
+   529→   529→                    className="ios-transition glass p-6 sm:p-8 text-left cursor-pointer group w-full"
+   530→   530→                    aria-label={`${tool.arName} - ${tool.enName}`}
+   531→   531→                  >
+   532→   532→                    <div className="flex items-start gap-4 sm:gap-5">
+   533→   533→                      <div
+   534→   534→                        className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br ${tool.color} flex items-center justify-center text-2xl sm:text-3xl shadow-lg flex-shrink-0`}
+   535→   535→                      >
+   536→   536→                        {tool.emoji}
+   537→   537→                      </div>
+   538→   538→                      <div className="flex-1 min-w-0">
+   539→   539→                        <h3 className="bilingual-ar text-lg sm:text-xl text-gray-800 mb-1 group-hover:text-gray-900">
+   540→   540→                          {tool.emoji} {tool.arName}
+   541→   541→                        </h3>
+   542→   542→                        <p className="bilingual-en text-sm text-gray-400 group-hover:text-gray-500 mb-2">
+   543→   543→                          {tool.enName}
+   544→   544→                        </p>
+   545→   545→                        <p className="text-sm text-gray-500 leading-relaxed line-clamp-2">
+   546→   546→                          <span className="bilingual-ar">{tool.arDesc}</span>
+   547→   547→                        </p>
+   548→   548→                        <div className="mt-3 flex items-center gap-1 text-xs font-semibold text-gray-400 group-hover:text-rose-500 transition-colors">
+   549→   549→                          <span className="bilingual-ar">ابدأ الآن</span>
+   550→   550→                          <ChevronRight className="w-3.5 h-3.5" />
+   551→   551→                        </div>
+   552→   552→                      </div>
+   553→   553→                    </div>
+   554→   554→                  </motion.button>
+   555→   555→                ))}
+   556→   556→              </section>
+   557→   557→
+   558→   558→              {/* AdSense Slot 2 - Mid-Grid Banner */}
+   559→   559→              <AdSenseSlot id="mid-grid-banner" label="Mid-Grid Banner" />
+   560→   560→
+   561→   561→              {/* How It Works */}
+   562→   562→              <section className="glass p-6 sm:p-10 mb-8" aria-label="How it works">
+   563→   563→                <div className="text-center mb-8">
+   564→   564→                  <h2 className="bilingual-ar text-2xl sm:text-3xl text-gray-800 mb-1">كيف يعمل الموقع؟</h2>
+   565→   565→                  <p className="bilingual-en text-base sm:text-lg text-gray-400">How It Works</p>
+   566→   566→                </div>
+   567→   567→                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+   568→   568→                  {STEPS.map((step, i) => (
+   569→   569→                    <motion.div
+   570→   570→                      key={step.num}
+   571→   571→                      initial={{ opacity: 0, y: 20 }}
+   572→   572→                      animate={{ opacity: 1, y: 0 }}
+   573→   573→                      transition={{ duration: 0.4, delay: 0.3 + i * 0.15 }}
+   574→   574→                      className="flex flex-col items-center text-center gap-3"
+   575→   575→                    >
+   576→   576→                      <div className="step-number">{step.emoji}</div>
+   577→   577→                      <div>
+   578→   578→                        <p className="bilingual-ar text-base font-bold text-gray-700">{step.ar}</p>
+   579→   579→                        <p className="bilingual-en text-sm text-gray-400 mt-1">{step.en}</p>
+   580→   580→                      </div>
+   581→   581→                    </motion.div>
+   582→   582→                  ))}
+   583→   583→                </div>
+   584→   584→                <div className="mt-8 flex flex-wrap justify-center gap-4 sm:gap-6">
+   585→   585→                  <div className="flex items-center gap-2 text-sm text-gray-500">
+   586→   586→                    <Shield className="w-4 h-4 text-emerald-500" />
+   587→   587→                    <span className="bilingual-en">100% Private</span>
+   588→   588→                    <span className="bilingual-ar text-gray-400">— آمن تماماً</span>
+   589→   589→                  </div>
+   590→   590→                  <div className="flex items-center gap-2 text-sm text-gray-500">
+   591→   591→                    <Zap className="w-4 h-4 text-amber-500" />
+   592→   592→                    <span className="bilingual-en">Lightning Fast</span>
+   593→   593→                    <span className="bilingual-ar text-gray-400">— سريع كالبرق</span>
+   594→   594→                  </div>
+   595→   595→                  <div className="flex items-center gap-2 text-sm text-gray-500">
+   596→   596→                    <Globe className="w-4 h-4 text-violet-500" />
+   597→   597→                    <span className="bilingual-en">Works Offline</span>
+   598→   598→                    <span className="bilingual-ar text-gray-400">— يعمل بدون إنترنت</span>
+   599→   599→                  </div>
+   600→   600→                </div>
+   601→   601→              </section>
+   602→   602→            </motion.div>
+   603→   603→          ) : (
+   604→   604→            /* ===== TOOL VIEW ===== */
+   605→   605→            <motion.div
+   606→   606→              key="tool"
+   607→   607→              initial={{ opacity: 0, y: 20 }}
+   608→   608→              animate={{ opacity: 1, y: 0 }}
+   609→   609→              exit={{ opacity: 0, y: -20 }}
+   610→   610→              transition={{ duration: 0.4 }}
+   611→   611→            >
+   612→   612→              {/* Tool Header */}
+   613→   613→              <div className="text-center mb-8">
+   614→   614→                <div
+   615→   615→                  className={`inline-flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-gradient-to-br ${selectedToolInfo?.color} text-3xl sm:text-4xl shadow-lg mb-4`}
+   616→   616→                >
+   617→   617→                  {selectedToolInfo?.emoji}
+   618→   618→                </div>
+   619→   619→                <h2 className="bilingual-ar text-2xl sm:text-3xl text-gray-800 mb-1">
+   620→   620→                  {selectedToolInfo?.emoji} {selectedToolInfo?.arName}
+   621→   621→                </h2>
+   622→   622→                <p className="bilingual-en text-base sm:text-lg text-gray-400">{selectedToolInfo?.enName}</p>
+   623→   623→              </div>
+   624→   624→
+   625→   625→              {/* Dropzone */}
+   626→   626→              <div
+   627→   627→                onDragOver={handleDragOver}
+   628→   628→                onDragLeave={handleDragLeave}
+   629→   629→                onDrop={handleDrop}
+   630→   630→                onClick={() => fileInputRef.current?.click()}
+   631→   631→                className={`dropzone p-8 sm:p-12 text-center cursor-pointer mb-6 ${
+   632→   632→                  isDragging ? 'dropzone-active' : ''
+   633→   633→                }`}
+   634→   634→                role="button"
+   635→   635→                tabIndex={0}
+   636→   636→                aria-label="Upload PDF files"
+   637→   637→                onKeyDown={(e) => {
+   638→   638→                  if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
+   639→   639→                }}
+   640→   640→              >
+   641→   641→                <input
+   642→   642→                  ref={fileInputRef}
+   643→   643→                  type="file"
+   644→   644→                  accept=".pdf,application/pdf"
+   645→   645→                  multiple={acceptMultiple}
+   646→   646→                  onChange={handleFileInput}
+   647→   647→                  className="hidden"
+   648→   648→                />
+   649→   649→                <div className="text-4xl mb-3">📤</div>
+   650→   650→                <p className="bilingual-ar text-lg font-bold text-gray-700 mb-1">
+   651→   651→                  {isMultiFile ? 'اسحب ملفات PDF هنا أو انقر للاختيار' : 'اسحب ملف PDF هنا أو انقر للاختيار'}
+   652→   652→                </p>
+   653→   653→                <p className="bilingual-en text-sm text-gray-400">
+   654→   654→                  {isMultiFile
+   655→   655→                    ? 'Drag & drop multiple PDF files or click to browse'
+   656→   656→                    : 'Drag & drop a PDF file or click to browse'}
+   657→   657→                </p>
+   658→   658→                {isMultiFile && files.length > 0 && (
+   659→   659→                  <p className="text-xs text-gray-400 mt-2">
+   660→   660→                    <span className="bilingual-ar">يمكنك إضافة المزيد من الملفات</span>
+   661→   661→                    <br />
+   662→   662→                    <span className="bilingual-en">You can add more files</span>
+   663→   663→                  </p>
+   664→   664→                )}
+   665→   665→              </div>
+   666→   666→
+   667→   667→              {/* File List */}
+   668→   668→              <AnimatePresence>
+   669→   669→                {files.length > 0 && (
+   670→   670→                  <motion.div
+   671→   671→                    initial={{ opacity: 0, height: 0 }}
+   672→   672→                    animate={{ opacity: 1, height: 'auto' }}
+   673→   673→                    exit={{ opacity: 0, height: 0 }}
+   674→   674→                    className="mb-6 space-y-2 max-h-64 overflow-y-auto custom-scrollbar"
+   675→   675→                  >
+   676→   676→                    <div className="flex items-center justify-between mb-2">
+   677→   677→                      <p className="text-sm font-semibold text-gray-500">
+   678→   678→                        <span className="bilingual-ar">الملفات المرفوعة</span>
+   679→   679→                        <span className="bilingual-en text-xs ml-2">({files.length} files)</span>
+   680→   680→                      </p>
+   681→   681→                      {!isProcessing && (
+   682→   682→                        <button
+   683→   683→                          onClick={handleReset}
+   684→   684→                          className="text-xs text-gray-400 hover:text-red-500 transition-colors font-medium"
+   685→   685→                        >
+   686→   686→                          🗑️ <span className="bilingual-en">Clear All</span>
+   687→   687→                        </button>
+   688→   688→                      )}
+   689→   689→                    </div>
+   690→   690→                    {files.map((file, i) => (
+   691→   691→                      <FileItem key={`${file.name}-${i}`} file={file} onRemove={() => removeFile(i)} index={i} />
+   692→   692→                    ))}
+   693→   693→                    {totalPages > 0 && activeTool !== 'merge' && (
+   694→   694→                      <p className="text-xs text-gray-400 text-center mt-2">
+   695→   695→                        📄 <span className="bilingual-en">{totalPages} pages detected</span> —{' '}
+   696→   696→                        <span className="bilingual-ar">تم اكتشاف {totalPages} صفحة</span>
+   697→   697→                      </p>
+   698→   698→                    )}
+   699→   699→                  </motion.div>
+   700→   700→                )}
+   701→   701→              </AnimatePresence>
+   702→   702→
+   703→   703→              {/* Tool-specific Options */}
+   704→   704→              {files.length > 0 && !resultBlob && images.length === 0 && (
+   705→   705→                <motion.div
+   706→   706→                  initial={{ opacity: 0, y: 10 }}
+   707→   707→                  animate={{ opacity: 1, y: 0 }}
+   708→   708→                  className="glass-sm p-5 sm:p-6 mb-6 space-y-4"
+   709→   709→                >
+   710→   710→                  {activeTool === 'split' && (
+   711→   711→                    <div>
+   712→   712→                      <BilingualTitle ar="نطاق الصفحات" en="Page Range" />
+   713→   713→                      <div className="flex items-center gap-3 mt-3">
+   714→   714→                        <div className="flex-1">
+   715→   715→                          <label className="text-xs font-medium text-gray-400 bilingual-en mb-1 block">From</label>
+   716→   716→                          <input
+   717→   717→                            type="number"
+   718→   718→                            min={1}
+   719→   719→                            max={totalPages}
+   720→   720→                            value={splitFrom}
+   721→   721→                            onChange={(e) => setSplitFrom(e.target.value)}
+   722→   722→                            placeholder={`1`}
+   723→   723→                            className="pdf-input text-center"
+   724→   724→                          />
+   725→   725→                        </div>
+   726→   726→                        <span className="text-gray-300 mt-5">—</span>
+   727→   727→                        <div className="flex-1">
+   728→   728→                          <label className="text-xs font-medium text-gray-400 bilingual-en mb-1 block">To</label>
+   729→   729→                          <input
+   730→   730→                            type="number"
+   731→   731→                            min={1}
+   732→   732→                            max={totalPages}
+   733→   733→                            value={splitTo}
+   734→   734→                            onChange={(e) => setSplitTo(e.target.value)}
+   735→   735→                            placeholder={String(totalPages)}
+   736→   736→                            className="pdf-input text-center"
+   737→   737→                          />
+   738→   738→                        </div>
+   739→   739→                      </div>
+   740→   740→                      {totalPages > 0 && (
+   741→   741→                        <p className="text-xs text-gray-400 mt-2 text-center">
+   742→   742→                          <span className="bilingual-en">Available: 1 to {totalPages}</span>
+   743→   743→                        </p>
+   744→   744→                      )}
+   745→   745→                    </div>
+   746→   746→                  )}
+   747→   747→
+   748→   748→                  {activeTool === 'delete' && (
+   749→   749→                    <div>
+   750→   750→                      <BilingualTitle ar="الصفحات المراد حذفها" en="Pages to Delete" />
+   751→   751→                      <input
+   752→   752→                        type="text"
+   753→   753→                        value={deletePagesInput}
+   754→   754→                        onChange={(e) => setDeletePagesInput(e.target.value)}
+   755→   755→                        placeholder="مثال: 1, 3, 5-7  |  Example: 1, 3, 5-7"
+   756→   756→                        className="pdf-input mt-3"
+   757→   757→                      />
+   758→   758→                      {totalPages > 0 && (
+   759→   759→                        <p className="text-xs text-gray-400 mt-2 text-center">
+   760→   760→                          <span className="bilingual-en">Available: 1 to {totalPages}</span>
+   761→   761→                        </p>
+   762→   762→                      )}
+   763→   763→                    </div>
+   764→   764→                  )}
+   765→   765→
+   766→   766→                  {/* Process Button */}
+   767→   767→                  {!isProcessing && (
+   768→   768→                    <button
+   769→   769→                      onClick={handleProcess}
+   770→   770→                      className={`ios-btn w-full py-4 rounded-2xl bg-gradient-to-r ${selectedToolInfo?.color} text-white font-bold text-lg shadow-lg shadow-gray-200/50`}
+   771→   771→                    >
+   772→   772→                      <span className="bilingual-ar">
+   773→   773→                        {activeTool === 'merge' && '🥞 دمج الملفات'}
+   774→   774→                        {activeTool === 'split' && '✂️ تقسيم الملف'}
+   775→   775→                        {activeTool === 'delete' && '🗑️ حذف الصفحات'}
+   776→   776→                        {activeTool === 'toimage' && '🖼️ تحويل لصور'}
+   777→   777→                      </span>
+   778→   778→                      <span className="bilingual-en block text-sm opacity-80 mt-0.5">
+   779→   779→                        {activeTool === 'merge' && 'Merge Files'}
+   780→   780→                        {activeTool === 'split' && 'Split Document'}
+   781→   781→                        {activeTool === 'delete' && 'Delete Pages'}
+   782→   782→                        {activeTool === 'toimage' && 'Convert to Images'}
+   783→   783→                      </span>
+   784→   784→                    </button>
+   785→   785→                  )}
+   786→   786→                </motion.div>
+   787→   787→              )}
+   788→   788→
+   789→   789→              {/* Processing State */}
+   790→   790→              {isProcessing && (
+   791→   791→                <motion.div
+   792→   792→                  initial={{ opacity: 0 }}
+   793→   793→                  animate={{ opacity: 1 }}
+   794→   794→                  className="glass-sm p-8 sm:p-12 text-center mb-6"
+   795→   795→                >
+   796→   796→                  <div className="pdf-spinner mx-auto mb-4" />
+   797→   797→                  <p className="bilingual-ar text-lg font-bold text-gray-700">جارٍ المعالجة...</p>
+   798→   798→                  <p className="bilingual-en text-sm text-gray-400">Processing your PDF...</p>
+   799→   799→                  {activeTool === 'toimage' && convertProgress.total > 0 && (
+   800→   800→                    <div className="mt-4 w-full max-w-xs mx-auto">
+   801→   801→                      <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+   802→   802→                        <motion.div
+   803→   803→                          className="h-full bg-gradient-to-r from-emerald-400 to-teal-400 rounded-full"
+   804→   804→                          initial={{ width: 0 }}
+   805→   805→                          animate={{
+   806→   806→                            width: `${(convertProgress.done / convertProgress.total) * 100}%`,
+   807→   807→                          }}
+   808→   808→                          transition={{ duration: 0.3 }}
+   809→   809→                        />
+   810→   810→                      </div>
+   811→   811→                      <p className="text-xs text-gray-400 mt-2 bilingual-en">
+   812→   812→                        {convertProgress.done} / {convertProgress.total} pages
+   813→   813→                      </p>
+   814→   814→                    </div>
+   815→   815→                  )}
+   816→   816→                </motion.div>
+   817→   817→              )}
+   818→   818→
+   819→   819→              {/* Error */}
+   820→   820→              {error && (
+   821→   821→                <motion.div
+   822→   822→                  initial={{ opacity: 0, y: 10 }}
+   823→   823→                  animate={{ opacity: 1, y: 0 }}
+   824→   824→                  className="bg-red-50 border border-red-200 rounded-2xl p-4 mb-6 text-center"
+   825→   825→                >
+   826→   826→                  <p className="text-red-600 text-sm font-medium">{error}</p>
+   827→   827→                </motion.div>
+   828→   828→              )}
+   829→   829→
+   830→   830→              {/* Result - PDF Download */}
+   831→   831→              {resultBlob && (
+   832→   832→                <motion.div
+   833→   833→                  ref={resultSectionRef}
+   834→   834→                  initial={{ opacity: 0, scale: 0.95 }}
+   835→   835→                  animate={{ opacity: 1, scale: 1 }}
+   836→   836→                  transition={{ type: 'spring', stiffness: 200, damping: 20 }}
+   837→   837→                >
+   838→   838→                  <div className="glass-sm p-6 sm:p-8 text-center mb-4">
+   839→   839→                    <div className="text-5xl mb-3">🎉</div>
+   840→   840→                    <p className="bilingual-ar text-xl font-bold text-gray-800 mb-1">تم بنجاح!</p>
+   841→   841→                    <p className="bilingual-en text-base text-gray-400 mb-5">Processing Complete!</p>
+   842→   842→                    <p className="text-sm text-gray-500 mb-5">
+   843→   843→                      <span className="bilingual-en">
+   844→   844→                        Output: {(resultBlob.size / 1024).toFixed(1)} KB
+   845→   845→                      </span>
+   846→   846→                    </p>
+   847→   847→                    <button
+   848→   848→                      onClick={handleDownload}
+   849→   849→                      className="ios-btn inline-flex items-center gap-3 px-8 py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 text-white font-bold text-lg shadow-lg shadow-emerald-200/50 hover:shadow-xl hover:shadow-emerald-200/60"
+   850→   850→                    >
+   851→   851→                      <Download className="w-5 h-5" />
+   852→   852→                      <span>
+   853→   853→                        <span className="bilingual-ar block">📥 تحميل الملف</span>
+   854→   854→                        <span className="bilingual-en block text-sm opacity-80">Download File</span>
+   855→   855→                      </span>
+   856→   856→                    </button>
+   857→   857→                  </div>
+   858→   858→
+   859→   859→                  {/* AdSense Slot 3 - Success Banner */}
+   860→   860→                  <AdSenseSlot id="success-banner" label="Success Banner (Below Download)" />
+   861→   861→
+   862→   862→                  {/* Process Another */}
+   863→   863→                  <div className="text-center mt-6">
+   864→   864→                    <button
+   865→   865→                      onClick={handleReset}
+   866→   866→                      className="ios-btn px-6 py-3 rounded-2xl bg-white/50 border border-white/40 text-sm font-semibold text-gray-500 hover:bg-white/70"
+   867→   867→                    >
+   868→   868→                      <span className="bilingual-ar">🔄 معالجة ملف آخر</span>
+   869→   869→                      <span className="bilingual-en block text-xs opacity-70">Process Another File</span>
+   870→   870→                    </button>
+   871→   871→                  </div>
+   872→   872→                </motion.div>
+   873→   873→              )}
+   874→   874→
+   875→   875→              {/* Result - Images */}
+   876→   876→              {images.length > 0 && (
+   877→   877→                <motion.div
+   878→   878→                  ref={resultSectionRef}
+   879→   879→                  initial={{ opacity: 0, scale: 0.95 }}
+   880→   880→                  animate={{ opacity: 1, scale: 1 }}
+   881→   881→                  transition={{ type: 'spring', stiffness: 200, damping: 20 }}
+   882→   882→                >
+   883→   883→                  <div className="glass-sm p-6 sm:p-8 mb-4">
+   884→   884→                    <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-6">
+   885→   885→                      <div className="text-center sm:text-left">
+   886→   886→                        <div className="text-4xl mb-2">🖼️</div>
+   887→   887→                        <p className="bilingual-ar text-xl font-bold text-gray-800">تم التحويل بنجاح!</p>
+   888→   888→                        <p className="bilingual-en text-base text-gray-400">
+   889→   889→                          {images.length} pages converted
+   890→   890→                        </p>
+   891→   891→                      </div>
+   892→   892→                      <button
+   893→   893→                        onClick={handleDownloadAllImages}
+   894→   894→                        className="ios-btn inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 text-white font-bold shadow-lg shadow-emerald-200/50"
+   895→   895→                      >
+   896→   896→                        <Download className="w-5 h-5" />
+   897→   897→                        <span className="bilingual-ar">📥 تحميل الكل</span>
+   898→   898→                      </button>
+   899→   899→                    </div>
+   900→   900→
+   901→   901→                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+   902→   902→                      {images.map((img, i) => (
+   903→   903→                        <motion.div
+   904→   904→                          key={i}
+   905→   905→                          initial={{ opacity: 0, y: 20 }}
+   906→   906→                          animate={{ opacity: 1, y: 0 }}
+   907→   907→                          transition={{ delay: i * 0.05 }}
+   908→   908→                          className="image-gallery-item bg-white/60 p-3"
+   909→   909→                        >
+   910→   910→                          <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-gray-100 mb-3">
+   911→   911→                            <img
+   912→   912→                              src={img}
+   913→   913→                              alt={`Page ${i + 1}`}
+   914→   914→                              className="w-full h-full object-contain"
+   915→   915→                            />
+   916→   916→                          </div>
+   917→   917→                          <div className="flex items-center justify-between">
+   918→   918→                            <span className="text-sm font-semibold text-gray-600">
+   919→   919→                              📄 <span className="bilingual-en">Page {i + 1}</span>
+   920→   920→                            </span>
+   921→   921→                            <button
+   922→   922→                              onClick={() => handleDownloadImage(img, i)}
+   923→   923→                              className="ios-btn flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 text-white text-xs font-semibold"
+   924→   924→                            >
+   925→   925→                              <Download className="w-3.5 h-3.5" />
+   926→   926→                              <span className="bilingual-en">Download</span>
+   927→   927→                            </button>
+   928→   928→                          </div>
+   929→   929→                        </motion.div>
+   930→   930→                      ))}
+   931→   931→                    </div>
+   932→   932→                  </div>
+   933→   933→
+   934→   934→                  {/* AdSense Slot 3 - Success Banner (Images) */}
+   935→   935→                  <AdSenseSlot id="success-banner-images" label="Success Banner (Images)" />
+   936→   936→
+   937→   937→                  <div className="text-center mt-6">
+   938→   938→                    <button
+   939→   939→                      onClick={handleReset}
+   940→   940→                      className="ios-btn px-6 py-3 rounded-2xl bg-white/50 border border-white/40 text-sm font-semibold text-gray-500 hover:bg-white/70"
+   941→   941→                    >
+   942→   942→                      <span className="bilingual-ar">🔄 معالجة ملف آخر</span>
+   943→   943→                      <span className="bilingual-en block text-xs opacity-70">Convert Another File</span>
+   944→   944→                    </button>
+   945→   945→                  </div>
+   946→   946→                </motion.div>
+   947→   947→              )}
+   948→   948→            </motion.div>
+   949→   949→          )}
+   950→   950→        </AnimatePresence>
+   951→   951→      </main>
+   952→   952→
+   953→   953→      {/* ===== FOOTER ===== */}
+   954→   954→      <footer className="relative z-10 mt-auto">
+   955→   955→        <div className="glass-nav py-6 sm:py-8 px-4 sm:px-6">
+   956→   956→          <div className="max-w-5xl mx-auto">
+   957→   957→            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-6">
+   958→   958→              <div>
+   959→   959→                <h3 className="bilingual-ar text-base font-bold text-gray-700 mb-2">عن الموقع</h3>
+   960→   960→                <p className="bilingual-en text-xs font-semibold text-gray-400 mb-2">About</p>
+   961→   961→                <p className="text-sm text-gray-500 leading-relaxed">
+   962→   962→                  <span className="bilingual-ar">
+   963→   963→                    أداة PDF مجانية تعمل بالكامل في متصفحك. لا نحتفظ بأي بيانات أو ملفات — خصوصيتك تُحترم.
+   964→   964→                  </span>
+   965→   965→                </p>
+   966→   966→                <p className="text-xs text-gray-400 mt-1 bilingual-en">
+   967→   967→                  A free PDF tool that runs entirely in your browser. We never store any data or files — your privacy is respected.
+   968→   968→                </p>
+   969→   969→              </div>
+   970→   970→              <div>
+   971→   971→                <h3 className="bilingual-ar text-base font-bold text-gray-700 mb-2">الأدوات المتاحة</h3>
+   972→   972→                <p className="bilingual-en text-xs font-semibold text-gray-400 mb-2">Available Tools</p>
+   973→   973→                <ul className="space-y-1.5 text-sm text-gray-500">
+   974→   974→                  <li className="bilingual-ar">🥞 دمج ملفات PDF</li>
+   975→   975→                  <li className="bilingual-ar">✂️ تقسيم الملف</li>
+   976→   976→                  <li className="bilingual-ar">🗑️ حذف صفحات</li>
+   977→   977→                  <li className="bilingual-ar">🖼️ تحويل لصور</li>
+   978→   978→                </ul>
+   979→   979→              </div>
+   980→   980→              <div>
+   981→   981→                <h3 className="bilingual-ar text-base font-bold text-gray-700 mb-2">المميزات</h3>
+   982→   982→                <p className="bilingual-en text-xs font-semibold text-gray-400 mb-2">Features</p>
+   983→   983→                <ul className="space-y-1.5 text-sm text-gray-500">
+   984→   984→                  <li className="bilingual-ar">🔒 معالجة محلية آمنة 100%</li>
+   985→   985→                  <li className="bilingual-ar">⚡ سريع وبدون انتظار</li>
+   986→   986→                  <li className="bilingual-ar">📱 يعمل على جميع الأجهزة</li>
+   987→   987→                  <li className="bilingual-ar">🌐 لا يحتاج اتصال بالإنترنت</li>
+   988→   988→                </ul>
+   989→   989→              </div>
+   990→   990→            </div>
+   991→   991→            <div className="border-t border-white/30 pt-4 text-center">
+   992→   992→              <p className="text-xs text-gray-400">
+   993→   993→                <span className="bilingual-en">
+   994→   994→                  © {new Date().getFullYear()} PDF Tool. All rights reserved. Built with ❤️ for privacy.
+   995→   995→                </span>
+   996→   996→              </p>
+   997→   997→              <p className="text-xs text-gray-300 mt-1 bilingual-ar">
+   998→   998→                جميع الحقوق محفوظة © {new Date().getFullYear()} — صُنع بحب لخصوصيتك
+   999→   999→              </p>
+  1000→  1000→            </div>
+  1001→  1001→          </div>
+  1002→  1002→        </div>
+  1003→  1003→      </footer>
+  1004→  1004→    </div>
+  1005→  1005→  );
+  1006→  1006→}
